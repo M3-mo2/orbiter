@@ -12,10 +12,13 @@ android {
 
     defaultConfig {
         applicationId = "com.orbiter.app"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+
+        // Old devices have no built-in support for vector drawables.
+        vectorDrawables { useSupportLibrary = true }
     }
 
     buildTypes {
@@ -25,6 +28,9 @@ android {
     }
 
     compileOptions {
+        // kotlinx.coroutines, Room and java.time call Java 8 APIs that API 21 lacks;
+        // desugaring rewrites them at build time so the same APK runs on API 21..35.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -63,4 +69,8 @@ dependencies {
     implementation(libs.hilt.android)
     kapt(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
+}
+
+dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 }

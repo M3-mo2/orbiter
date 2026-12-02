@@ -12,6 +12,7 @@ room = "2.6.1"
 media3 = "1.5.1"
 junit = "4.13.2"
 robolectric = "4.14.1"
+desugarJdkLibs = "2.1.5"
 androidxTestCore = "1.6.1"
 
 [libraries]
@@ -57,3 +58,4 @@ kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-kapt = { id = "org.jetbrains.kotlin.kapt", version.ref = "kotlin" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
