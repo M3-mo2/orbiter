@@ -4,8 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.orbiter.core.data.db.OrbiterDatabase
+import com.orbiter.core.data.mapper.toEntity
+import com.orbiter.core.data.mapper.toModel
 import com.orbiter.core.model.AspectRatio
+import com.orbiter.core.model.AudioSettings
 import com.orbiter.core.model.Clip
+import com.orbiter.core.model.EffectSpec
+import com.orbiter.core.model.EffectType
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.LayerTransform
@@ -129,6 +134,47 @@ class ProjectRepositoryImplTest {
         assertNull(repository.getProjectGraph(project.id))
         assertTrue(repository.getClips(project.id).isEmpty())
         assertTrue(repository.getLayers(project.id).isEmpty())
+    }
+
+    @Test
+    fun `audio settings and effects round trip and cascade`() = runBlocking {
+        val project = project(id = "p1", name = "Project", updatedAt = 100L)
+        val clip = clip(id = "c1", projectId = project.id)
+        repository.insertProject(project)
+        repository.insertClip(clip)
+
+        val audio = AudioSettings(
+            volume = 80,
+            fadeInMs = 250L,
+            fadeOutMs = 750L,
+            pitchSemitones = -2,
+            eqPreset = "Jazz",
+            reverbPreset = "Cave",
+        )
+        database.audioSettingsDao().upsert(audio.toEntity(project.id))
+
+        assertEquals(audio, database.audioSettingsDao().get(project.id)?.toModel())
+        assertEquals(
+            audio,
+            database.audioSettingsDao().observe(project.id).first()?.toModel(),
+        )
+
+        val effect = EffectSpec(type = EffectType.MOSAIC_HEX, intensity = 0.6f)
+        database.effectDao().upsert(effect.toEntity(id = "e1", clipId = clip.id))
+
+        assertEquals(
+            listOf(effect),
+            database.effectDao().getForClip(clip.id).map { it.toModel() },
+        )
+        assertEquals(
+            listOf(effect),
+            database.effectDao().observeForClip(clip.id).first().map { it.toModel() },
+        )
+
+        repository.deleteProject(project.id)
+
+        assertNull(database.audioSettingsDao().get(project.id))
+        assertTrue(database.effectDao().getForClip(clip.id).isEmpty())
     }
 
     private fun project(id: String, name: String, updatedAt: Long) = Project(

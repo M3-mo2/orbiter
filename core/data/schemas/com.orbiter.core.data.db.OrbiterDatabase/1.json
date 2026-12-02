@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "4cd8e402df0a0074c7c4705344881450",
+    "identityHash": "de7464469589e441b0d6a471e4c55fcc",
     "entities": [
       {
         "tableName": "projects",
@@ -314,7 +314,17 @@
             "projectId"
           ]
         },
-        "indices": [],
+        "indices": [
+          {
+            "name": "index_audio_settings_projectId",
+            "unique": false,
+            "columnNames": [
+              "projectId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_audio_settings_projectId` ON `${TABLE_NAME}` (`projectId`)"
+          }
+        ],
         "foreignKeys": [
           {
             "table": "projects",
@@ -393,7 +403,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4cd8e402df0a0074c7c4705344881450')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'de7464469589e441b0d6a471e4c55fcc')"
     ]
   }
 }
