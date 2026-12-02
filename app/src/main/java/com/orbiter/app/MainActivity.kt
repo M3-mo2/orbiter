@@ -11,7 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.orbiter.core.ui.theme.OrbiterTheme
-import com.orbiter.feature.editor.EditorScreen
+import com.orbiter.feature.editor.EditorRoute
 import com.orbiter.feature.home.HomeRoute
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
                     if (projectId == null) {
                         HomeRoute(onOpenProject = { openProjectId = it })
                     } else {
-                        EditorScreen(
+                        EditorRoute(
                             projectId = projectId,
                             onBack = { openProjectId = null },
                         )

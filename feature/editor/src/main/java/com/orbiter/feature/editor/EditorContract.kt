@@ -1,0 +1,149 @@
+package com.orbiter.feature.editor
+
+import com.orbiter.core.model.Clip
+import com.orbiter.core.model.Layer
+
+/** The visual family of a block on the timeline. */
+enum class TimelineStyle {
+    VIDEO,
+    AUDIO,
+    TEXT,
+}
+
+/** A clip or layer rendered as a block in one timeline track. */
+data class TimelineBlock(
+    val id: String,
+    val startMs: Long,
+    val durationMs: Long,
+    val trimStartMs: Long,
+    val trimEndMs: Long,
+    val sourceDurationMs: Long,
+    val speed: Float,
+    val title: String,
+    val style: TimelineStyle,
+    val editable: Boolean,
+)
+
+data class TimelineTrack(
+    val key: String,
+    val style: TimelineStyle,
+    val blocks: List<TimelineBlock>,
+)
+
+data class TimelineScrollRequest(
+    val generation: Long,
+    val toMs: Long,
+)
+
+data class EditorUiState(
+    val projectId: String = "",
+    val projectName: String = "",
+    val isLoading: Boolean = true,
+    val tracks: List<TimelineTrack> = emptyList(),
+    val totalDurationMs: Long = 0L,
+    val playheadMs: Long = 0L,
+    val isPlaying: Boolean = false,
+    val pixelsPerSecond: Float = DEFAULT_PIXELS_PER_SECOND,
+    val selectedClipId: String? = null,
+    val scrollRequest: TimelineScrollRequest? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val isFullscreen: Boolean = false,
+) {
+    companion object {
+        const val MIN_PIXELS_PER_SECOND = 20f
+        const val MAX_PIXELS_PER_SECOND = 400f
+        const val DEFAULT_PIXELS_PER_SECOND = 80f
+        const val MIN_TIMELINE_DURATION_MS = 5_000L
+        const val SNAP_DP = 8f
+    }
+}
+
+enum class EditorTool(val label: String) {
+    MEDIA("Media"),
+    LAYER("Layer"),
+    TEXT("Text"),
+    AUDIO("Audio"),
+    EFFECTS("Effects"),
+    TRANSITION("Transition"),
+    SPEED("Speed"),
+    VOLUME("Volume"),
+    CROP("Crop"),
+}
+
+sealed interface EditorEvent {
+    data class RenameProject(val name: String) : EditorEvent
+    data object Undo : EditorEvent
+    data object Redo : EditorEvent
+    data object Export : EditorEvent
+    data object TogglePlayPause : EditorEvent
+    data object SkipToStart : EditorEvent
+    data object ToggleFullscreen : EditorEvent
+    data class Seek(val ms: Long, val snapWindowMs: Long = 0L) : EditorEvent
+    data class SelectClip(val clipId: String?) : EditorEvent
+    data class AddMedia(val uri: String) : EditorEvent
+    data class TrimClip(
+        val clipId: String,
+        val startMs: Long,
+        val trimStartMs: Long,
+        val trimEndMs: Long,
+    ) : EditorEvent
+    data class DeleteClip(val clipId: String) : EditorEvent
+    data class Zoom(val pixelsPerSecond: Float) : EditorEvent
+    data class ToolPressed(val tool: EditorTool) : EditorEvent
+}
+
+internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrack> {
+    val video = filter { it.trackIndex <= 0 }
+        .sortedBy { it.startMs }
+        .map { it.toTimelineBlock(TimelineStyle.VIDEO) }
+    val audioTracks = filter { it.trackIndex > 0 }
+        .groupBy { it.trackIndex }
+        .toSortedMap()
+        .map { (trackIndex, clips) ->
+            TimelineTrack(
+                key = "audio-$trackIndex",
+                style = TimelineStyle.AUDIO,
+                blocks = clips.sortedBy { it.startMs }
+                    .map { it.toTimelineBlock(TimelineStyle.AUDIO) },
+            )
+        }
+    val text = layers
+        .filter { it.endMs > it.startMs }
+        .sortedBy { it.startMs }
+        .map { layer ->
+            TimelineBlock(
+                id = layer.id,
+                startMs = layer.startMs.coerceAtLeast(0L),
+                durationMs = (layer.endMs - layer.startMs).coerceAtLeast(0L),
+                trimStartMs = layer.startMs.coerceAtLeast(0L),
+                trimEndMs = layer.endMs.coerceAtLeast(0L),
+                sourceDurationMs = layer.endMs.coerceAtLeast(layer.startMs),
+                speed = 1f,
+                title = "Text",
+                style = TimelineStyle.TEXT,
+                editable = false,
+            )
+        }
+
+    return buildList {
+        add(TimelineTrack(key = "video", style = TimelineStyle.VIDEO, blocks = video))
+        addAll(audioTracks)
+        if (text.isNotEmpty()) {
+            add(TimelineTrack(key = "text", style = TimelineStyle.TEXT, blocks = text))
+        }
+    }
+}
+
+private fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = TimelineBlock(
+    id = id,
+    startMs = startMs.coerceAtLeast(0L),
+    durationMs = timelineDurationMs.coerceAtLeast(0L),
+    trimStartMs = trimStartMs.coerceAtLeast(0L),
+    trimEndMs = trimEndMs.coerceAtLeast(trimStartMs),
+    sourceDurationMs = durationMs.coerceAtLeast(1L),
+    speed = speed,
+    title = sourceUri.substringAfterLast('/').ifEmpty { "Clip" },
+    style = style,
+    editable = true,
+)
