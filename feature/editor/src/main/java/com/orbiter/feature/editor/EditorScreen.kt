@@ -10,6 +10,11 @@ import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,6 +82,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.orbiter.core.media.TimelineCompositionFactory
 import com.orbiter.core.ui.theme.OrbiterPalette
+import com.orbiter.feature.editor.timeline.TimelineCanvas
 import java.util.Locale
 
 private val TimelineMinHeight = 240.dp
@@ -201,6 +207,10 @@ fun EditorScreen(
         }
     }
 
+    var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
+    var lastTool by remember { mutableStateOf(EditorTool.MEDIA) }
+    activeTool?.let { lastTool = it }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -243,25 +253,118 @@ fun EditorScreen(
                 uiState = uiState,
                 onEvent = onEvent,
             )
+
             if (!uiState.isFullscreen) {
-                EditorTimeline(
+                EditorTopBar(
                     uiState = uiState,
                     onEvent = onEvent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .heightIn(min = TimelineMinHeight),
-                )
-                ToolTray(
-                    onTool = { tool ->
-                        if (tool == EditorTool.MEDIA) {
-                            onPickMedia()
-                        } else {
-                            onEvent(EditorEvent.ToolPressed(tool))
-                        }
-                    },
+                    onBack = onBack,
                 )
             }
+            if (uiState.isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(color = OrbiterPalette.Accent)
+                }
+            } else {
+                PreviewSurface(
+                    uiState = uiState,
+                    onEvent = onEvent,
+                    modifier = if (uiState.isFullscreen) {
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(min = 180.dp)
+                    },
+                )
+                TransportRow(
+                    uiState = uiState,
+                    onEvent = onEvent,
+                )
+                if (!uiState.isFullscreen) {
+                    TimelineCanvas(
+                        uiState = uiState,
+                        onEvent = onEvent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .heightIn(min = TimelineMinHeight),
+                    )
+                }
+                // slide_in_bottom.xml / slide_out_bottom.xml: 350 ms, decelerate.
+                AnimatedVisibility(
+                    visible = !uiState.isFullscreen,
+                    enter = slideInVertically(animationSpec = EditorMotion.barIn()) { it } +
+                        fadeIn(animationSpec = EditorMotion.fadeInShort()),
+                    exit = slideOutVertically(animationSpec = EditorMotion.barOut()) { it } +
+                        fadeOut(animationSpec = EditorMotion.fadeOutShort()),
+                ) {
+                    ToolTray(
+                        onTool = { tool ->
+                            if (tool == EditorTool.MEDIA) {
+                                onPickMedia()
+                            } else {
+                                activeTool = if (activeTool == tool) null else tool
+                                onEvent(EditorEvent.ToolPressed(tool))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        // The tool tray is the bottom bar; a tool's options are a bottom sheet over it.
+        // Both use the reference's 350 ms decelerating bottom motion.
+        AnimatedVisibility(
+            visible = activeTool != null && !uiState.isFullscreen,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 64.dp),
+            enter = slideInVertically(animationSpec = EditorMotion.barIn()) { it } +
+                fadeIn(animationSpec = EditorMotion.fadeInShort()),
+            exit = slideOutVertically(animationSpec = EditorMotion.barOut()) { it } +
+                fadeOut(animationSpec = EditorMotion.fadeOutShort()),
+        ) {
+            ToolOptionsSheet(
+                tool = lastTool,
+                onClose = { activeTool = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolOptionsSheet(
+    tool: EditorTool,
+    onClose: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+            .background(OrbiterPalette.Surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ToolGlyph(tool = tool, tint = OrbiterPalette.Accent)
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = "${tool.label} options",
+            color = OrbiterPalette.OnSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onClose) {
+            Text(text = "Done", color = OrbiterPalette.Accent)
         }
         }
         SnackbarHost(

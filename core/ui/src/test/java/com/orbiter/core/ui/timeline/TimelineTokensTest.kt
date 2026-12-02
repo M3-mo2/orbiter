@@ -15,6 +15,9 @@ class TimelineTokensTest {
         assertEquals(20.dp, TimelineTokens.timescaleHeight)
         assertEquals(18.dp, TimelineTokens.playheadContainer)
         assertEquals(4.dp, TimelineTokens.clipCornerRadius)
+        assertEquals(2.dp, TimelineTokens.cornerRadius)
+        assertEquals(70.dp, TimelineTokens.bookmarkWidth)
+        assertEquals(16.dp, TimelineTokens.bookmarkHeight)
         assertEquals(2.dp, TimelineTokens.clipBorderInset)
         assertEquals(9.dp, TimelineTokens.trimHandleWidth)
         assertEquals(3.dp, TimelineTokens.itemPadding)
@@ -31,6 +34,10 @@ class TimelineTokensTest {
         assertEquals(4.dp, TimelineTokens.iframeMarkH)
         assertEquals(11.sp, TimelineTokens.layerTextSize)
         assertEquals(18.dp, TimelineTokens.layerIconSize)
+        assertEquals(12.dp, TimelineTokens.playheadTouchSlop)
+        assertEquals(9.dp, TimelineTokens.trimTouchSlop)
+        assertEquals(24.dp, TimelineTokens.minClipWidth)
+        assertEquals(2.dp, TimelineTokens.bookmarkCornerRadius)
     }
 
     @Test

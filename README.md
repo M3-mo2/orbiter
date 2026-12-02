@@ -9,7 +9,7 @@ A clean-room Android video editor that follows the product surface documented in
 |---|---|---|
 | M1 — buildable skeleton | Verified | Multi-module Gradle build, Compose theme, Hilt, Room and Media3 wired. |
 | M2 — project model and persistence | Verified (build/tests) | Immutable model, Room schema with exported schema, repository round-trip tests, dashboard with create/rename/delete. |
-| M3 — the editor screen | Implemented, awaiting CI | MVI editor with preview, transport, multi-track timeline (scroll, pinch zoom, trim handles, snapping), tool tray and photo picker. Device rendering UNVERIFIED. |
+| M3 — the editor screen | Implemented, awaiting CI | MVI editor with preview, transport, single-surface timeline (continuous scroll, centred-playhead scrubbing, pinch zoom, trim handles), reference-timed motion, tool tray and photo picker. Device rendering UNVERIFIED. |
 | M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
 
 ## What works in M3
@@ -22,16 +22,22 @@ A clean-room Android video editor that follows the product surface documented in
 - **Preview surface** — a 16:9 black frame placeholder with a centred play/pause control.
 - **Transport row** — `mm:ss.SS` playhead / total time, skip-to-start, play/pause,
   contextual delete for the selected clip, and a fullscreen toggle.
-- **Timeline** — stacked video/audio/layer tracks built to the measured reference
-  geometry in `:core:ui` (`TimelineTokens`): 36dp rows with no gutters and alternating
-  `rowEven`/`rowOdd` backgrounds, 4dp rounded clip blocks with a 2dp inset selection
-  border, and a colour per clip kind (video is `rowEven` lightened 8%, text yellow,
-  sticker red, handwriting orange, effect blue, audio teal/violet/grey). Horizontal pan
-  and pinch zoom (20–400 px/s), 9dp trim handles with 20dp hit areas, drag-to-move for the
-  selected clip (horizontal changes its start, vertical retargets a track, with overlap
-  snapping), a 20dp time ruler with per-second ticks and 9sp labels every five seconds, an
-  18dp playhead container whose accent line runs through the rows, snap-to-edge within
-  8dp, and a 60dp auto-scroll margin while dragging.
+- **Timeline** — one `TimelineCanvas`, not a list of clip views. A single `Canvas` inside
+  one `pointerInput` draws, in order, the alternating row backgrounds, clip bodies, clip
+  content (thumbnail-strip / waveform placeholders), trim handles, playhead and the ruler
+  on top. Geometry comes from the measured reference in `:core:ui` (`TimelineTokens`):
+  36dp rows with no gutters, 4dp clip corners with a 2dp inset selection border, a 2dp
+  rounded frame around the whole surface, and a 16dp bookmark strip with a 70dp marker.
+  `scrollPx` is state applied in the draw phase (there is no scroll container), so a drag
+  that starts within 12dp of the playhead moves it, within 9dp of a selected clip edge
+  trims, on a clip body moves the clip, and anywhere else pans. When the content is wider
+  than the viewport the playhead stays centred and the content moves under it; pinch zoom
+  (20–400 px/s) keeps that same playhead anchor. The audit behind this is
+  `docs/analysis/parity.md`.
+- **Motion** — the tool tray and the tool options sheet use the reference's 350ms
+  decelerating bottom slide; destination changes slide over 400ms; selected clip handles
+  fade in over 200ms. The timing constants are in `EditorMotion`, mirrored by the module's
+  own `res/anim` and `res/animator` resources.
 - **Rotation** — the editor resets its orientation to sensor landscape only while the
   editor destination is on screen; the dashboard keeps following the device. Editor
   viewport state (playhead, selection, zoom) is also kept in `SavedStateHandle`.
@@ -98,12 +104,14 @@ following runtime behaviours are **UNVERIFIED**:
 - Long-press rename and delete dialogs against the on-disk Room database.
 - **Editor screenshots** — no emulator is available here, so no M3 screenshots could be
   captured. The expected layout is described in the "Editor layout" section above.
-- Opening the system photo picker, inserting a clip at the playhead and auto-scrolling it
-  into view.
-- Pinch zooming, panning, dragging trim handles, snap-to-edge, inline rename, and
-  ripple deletion on a real touch screen.
-- Dragging a clip horizontally/vertically, the 1.15x lift, overlap snapping, and the
-  single undo entry per completed drag.
+- Opening the system photo picker and inserting a clip at the playhead.
+- The single-surface timeline's gesture arbitration (playhead → trim edge → clip body →
+  pan), centred-playhead scrubbing, pinch zoom about the playhead, and trim/move previews
+  on a real touch screen.
+- The 2dp container frame, 16dp/70dp bookmark marker, thumbnail-strip placeholders and
+  handle fade-in as drawn by `TimelineCanvas`.
+- The 350ms bottom slide of the tool tray and options sheet, the 400ms destination slide
+  into the editor, and the tool-sheet overlay on a device.
 - Rotating the device on the dashboard and inside the editor, including the landscape-only
   editor orientation and `SavedStateHandle` restoration after process death.
 - Compose animation/preview of the timeline at different pixel densities.

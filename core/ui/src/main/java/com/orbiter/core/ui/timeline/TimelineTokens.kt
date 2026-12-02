@@ -29,6 +29,19 @@ object TimelineTokens {
     /** timeline3_itemCornerRadius. */
     val clipCornerRadius = 4.dp
 
+    /**
+     * The whole timeline is wrapped in a RoundedFrameLayout with rfCornerRadius=2dip.
+     * Source: project_editor_timeline.xml.
+     */
+    val cornerRadius = 2.dp
+
+    /**
+     * The bookmark strip is 16dp high with a 70dp-wide marker centred in it.
+     * Source: project_editor_timeline.xml.
+     */
+    val bookmarkWidth = 70.dp
+    val bookmarkHeight = 16.dp
+
     /** timeline3_itemBorderInset. */
     val clipBorderInset = 2.dp
 
@@ -79,6 +92,34 @@ object TimelineTokens {
 
     /** Timescale labels are set at 9 sp by the reference timescale. */
     val rulerLabelSize = 9.sp
+
+    // Interaction and drawing geometry derived from the same reference surface.
+
+    /** A drag closer than this to the playhead moves the playhead. */
+    val playheadTouchSlop = 12.dp
+
+    /** A drag closer than this to a selected clip edge trims. */
+    val trimTouchSlop = 9.dp
+
+    /** A clip never shrinks below this width while trimming. */
+    val minClipWidth = 24.dp
+
+    val playheadLineWidth = 2.dp
+    val playheadHeadHalfWidth = 6.dp
+
+    val rulerLabelledTickHeight = 8.dp
+    val rulerShortTickHeight = 4.dp
+    val rulerLabelPadX = 4.dp
+    val rulerLabelPadY = 2.dp
+
+    val selectionBorderWidth = 2.dp
+    val trimHandleAccentWidth = 3.dp
+
+    val thumbnailFrameWidth = 18.dp
+    val waveformBarWidth = 4.dp
+
+    val emptyHintMargin = 16.dp
+    val bookmarkCornerRadius = 2.dp
 
     // Colours — colors.xml
 
