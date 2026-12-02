@@ -3,7 +3,7 @@ package com.orbiter.feature.editor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.orbiter.core.ui.theme.OrbiterPalette
 
 private val ClipShape = RoundedCornerShape(6.dp)
+private val TrackHeight = 64.dp
+private val TrackGap = 4.dp
+private val TrackRetargetHeight = TrackHeight + TrackGap
 
 @Composable
 fun EditorTimeline(
@@ -68,7 +73,8 @@ fun EditorTimeline(
             (displayDurationMs / 1000f * pps).toDp().toPx() + 64.dp.toPx()
         }
         val maxScroll = (contentWidthPx - viewportWidthPx).coerceAtLeast(0f)
-        var scrollX by remember { mutableStateOf(0f) }
+        // User-visible scroll position survives configuration change; it is where they left the timeline.
+        var scrollX by rememberSaveable { mutableStateOf(0f) }
 
         LaunchedEffect(maxScroll) {
             scrollX = scrollX.coerceIn(0f, maxScroll)
@@ -128,14 +134,18 @@ fun EditorTimeline(
                     if (uiState.tracks.all { it.blocks.isEmpty() }) {
                         EmptyTimelineHint()
                     } else {
-                        uiState.tracks.forEach { track ->
+                        val trackHeightPx = with(density) { TrackRetargetHeight.toPx() }
+                        uiState.tracks.forEachIndexed { index, track ->
                             TrackRow(
                                 track = track,
+                                trackIndex = index,
+                                trackCount = uiState.tracks.size,
+                                trackHeightPx = trackHeightPx,
                                 pixelsPerSecond = pps,
                                 selectedClipId = uiState.selectedClipId,
                                 onEvent = onEvent,
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(TrackGap))
                         }
                     }
                 }
@@ -220,6 +230,9 @@ private fun TimeRuler(
 @Composable
 private fun TrackRow(
     track: TimelineTrack,
+    trackIndex: Int,
+    trackCount: Int,
+    trackHeightPx: Float,
     pixelsPerSecond: Float,
     selectedClipId: String?,
     onEvent: (EditorEvent) -> Unit,
@@ -227,18 +240,24 @@ private fun TrackRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(TrackHeight)
             .background(OrbiterPalette.Surface.copy(alpha = 0.35f)),
         contentAlignment = Alignment.CenterStart,
     ) {
         track.blocks.forEach { block ->
             TimelineClipBlock(
                 block = block,
+                trackIndex = trackIndex,
+                trackCount = trackCount,
+                trackHeightPx = trackHeightPx,
                 pixelsPerSecond = pixelsPerSecond,
                 selected = block.id == selectedClipId,
                 onSelect = { onEvent(EditorEvent.SelectClip(block.id)) },
                 onTrim = { startMs, trimStartMs, trimEndMs ->
                     onEvent(EditorEvent.TrimClip(block.id, startMs, trimStartMs, trimEndMs))
+                },
+                onMove = { newStartMs, newTrackIndex ->
+                    onEvent(EditorEvent.MoveClip(block.id, newStartMs, newTrackIndex))
                 },
             )
         }
@@ -248,10 +267,14 @@ private fun TrackRow(
 @Composable
 private fun TimelineClipBlock(
     block: TimelineBlock,
+    trackIndex: Int,
+    trackCount: Int,
+    trackHeightPx: Float,
     pixelsPerSecond: Float,
     selected: Boolean,
     onSelect: () -> Unit,
     onTrim: (startMs: Long, trimStartMs: Long, trimEndMs: Long) -> Unit,
+    onMove: (newStartMs: Long, newTrackIndex: Int) -> Unit,
 ) {
     val density = LocalDensity.current
     val minWidthPx = with(density) { 24.dp.toPx() }
@@ -259,8 +282,12 @@ private fun TimelineClipBlock(
     val baseWidthPx = (block.durationMs / 1000f * pixelsPerSecond).coerceAtLeast(minWidthPx)
     val safeSpeed = block.speed.coerceAtLeast(0.01f)
 
+    // Trim and move offsets are frame-local interaction state: they only exist while a
+    // finger is down, so they stay as plain remember state and are not restored.
     var activeEdge by remember(block.id) { mutableStateOf(TrimEdge.NONE) }
     var dragX by remember(block.id) { mutableStateOf(0f) }
+    var moveOffset by remember(block.id) { mutableStateOf(Offset.Zero) }
+    var isMoving by remember(block.id) { mutableStateOf(false) }
 
     fun leftClamped(raw: Float): Float {
         val maxShrink = (baseWidthPx - minWidthPx).coerceAtLeast(0f)
@@ -282,30 +309,94 @@ private fun TimelineClipBlock(
         TrimEdge.END -> rightClamped(dragX)
         TrimEdge.NONE -> 0f
     }
-    val visualStartPx = baseStartPx + if (activeEdge == TrimEdge.START) clampedDrag else 0f
+    val trimStartPx = baseStartPx + if (activeEdge == TrimEdge.START) clampedDrag else 0f
+    val visualStartPx = trimStartPx + if (isMoving) moveOffset.x else 0f
     val visualWidthPx = when (activeEdge) {
         TrimEdge.START -> (baseWidthPx - clampedDrag).coerceAtLeast(minWidthPx)
         TrimEdge.END -> (baseWidthPx + clampedDrag).coerceAtLeast(minWidthPx)
         TrimEdge.NONE -> baseWidthPx
     }
+    val visualOffsetY = if (isMoving) moveOffset.y else 0f
 
     val fillColor = when (block.style) {
         TimelineStyle.VIDEO -> OrbiterPalette.Elevated
         TimelineStyle.AUDIO -> Color(0xFF6843D3)
         TimelineStyle.TEXT -> Color(0xFF2E2C3C)
     }
-    val borderColor = if (selected) OrbiterPalette.Accent else Color.Transparent
+    val borderColor = if (selected || isMoving) OrbiterPalette.Accent else Color.Transparent
+    val borderWidth = when {
+        isMoving -> 3.dp
+        selected -> 2.dp
+        else -> 0.dp
+    }
 
     Box(
         modifier = Modifier
-            .offset(x = with(density) { visualStartPx.toDp() })
+            .offset(
+                x = with(density) { visualStartPx.toDp() },
+                y = with(density) { visualOffsetY.toDp() },
+            )
             .width(with(density) { visualWidthPx.toDp() })
             .height(56.dp)
+            .graphicsLayer {
+                val lift = if (isMoving) 1.15f else 1f
+                scaleX = lift
+                scaleY = lift
+            }
             .clip(ClipShape)
             .background(fillColor)
-            .border(if (selected) 2.dp else 0.dp, borderColor, ClipShape)
-            .clickable(onClick = onSelect),
+            .border(borderWidth, borderColor, ClipShape),
     ) {
+        // Gesture surface sits behind the content so trim handles keep priority at the
+        // clip edges. A tap selects; a drag waits for the standard 8dp touch slop.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .pointerInput(block.id) {
+                    detectTapGestures { onSelect() }
+                }
+                .pointerInput(
+                    block.id,
+                    block.startMs,
+                    trackIndex,
+                    trackCount,
+                    trackHeightPx,
+                    pixelsPerSecond,
+                ) {
+                    if (block.editable) {
+                        detectDragGestures(
+                            onDragStart = {
+                                isMoving = true
+                                moveOffset = Offset.Zero
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                moveOffset += dragAmount
+                            },
+                            onDragEnd = {
+                                if (isMoving) {
+                                    val deltaMs =
+                                        (moveOffset.x / pixelsPerSecond * 1000f).toLong()
+                                    val newStart = (block.startMs + deltaMs)
+                                        .coerceAtLeast(0L)
+                                    val rowDelta =
+                                        (moveOffset.y / trackHeightPx).toInt()
+                                    val newTrack =
+                                        (trackIndex + rowDelta).coerceIn(0, trackCount - 1)
+                                    onMove(newStart, newTrack)
+                                }
+                                isMoving = false
+                                moveOffset = Offset.Zero
+                            },
+                            onDragCancel = {
+                                isMoving = false
+                                moveOffset = Offset.Zero
+                            },
+                        )
+                    }
+                },
+        )
+
         if (block.style == TimelineStyle.VIDEO && !selected) {
             Box(
                 modifier = Modifier

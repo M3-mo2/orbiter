@@ -24,9 +24,13 @@ A clean-room Android video editor that follows the product surface documented in
 - **Timeline** — stacked video/audio/text tracks, 64dp track rows with 4dp gutters,
   horizontal pan and pinch zoom (20–400 px/s), 6dp rounded clip blocks (video
   `#20292C` with a 2dp `#07A499` leading edge, audio `#6843D3`, text `#2E2C3C`),
-  accent selection border with trim handles on both edges, a time ruler with per-second
-  ticks and labels every five seconds, and an accent playhead with a triangular head that
-  snaps to clip edges within 8dp.
+  accent selection border with trim handles on both edges, drag-to-move for the selected
+  clip (horizontal changes its start, vertical retargets a track, with overlap snapping),
+  a time ruler with per-second ticks and labels every five seconds, and an accent playhead
+  with a triangular head that snaps to clip edges within 8dp.
+- **Rotation** — the editor resets its orientation to sensor landscape only while the
+  editor destination is on screen; the dashboard keeps following the device. Editor
+  viewport state (playhead, selection, zoom) is also kept in `SavedStateHandle`.
 - **Tool tray** — Media, Layer, Text, Audio, Effects, Transition, Speed, Volume and Crop,
   each wired to a callback. Media opens the system photo picker and inserts the chosen
   clip at the playhead; the timeline scrolls the new clip into view.
@@ -76,4 +80,8 @@ following runtime behaviours are **UNVERIFIED**:
   into view.
 - Pinch zooming, panning, dragging trim handles, snap-to-edge, inline rename, and
   ripple deletion on a real touch screen.
+- Dragging a clip horizontally/vertically, the 1.15x lift, overlap snapping, and the
+  single undo entry per completed drag.
+- Rotating the device on the dashboard and inside the editor, including the landscape-only
+  editor orientation and `SavedStateHandle` restoration after process death.
 - Compose animation/preview of the timeline at different pixel densities.

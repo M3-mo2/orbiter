@@ -88,6 +88,11 @@ sealed interface EditorEvent {
         val trimStartMs: Long,
         val trimEndMs: Long,
     ) : EditorEvent
+    data class MoveClip(
+        val clipId: String,
+        val newStartMs: Long,
+        val newTrackIndex: Int,
+    ) : EditorEvent
     data class DeleteClip(val clipId: String) : EditorEvent
     data class Zoom(val pixelsPerSecond: Float) : EditorEvent
     data class ToolPressed(val tool: EditorTool) : EditorEvent

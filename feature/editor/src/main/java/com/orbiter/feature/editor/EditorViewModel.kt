@@ -1,5 +1,6 @@
 package com.orbiter.feature.editor
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.orbiter.core.domain.repository.ProjectRepository
@@ -14,12 +15,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 @HiltViewModel
 class EditorViewModel @Inject constructor(
     private val repository: ProjectRepository,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val addClip = AddClip(repository)
     private val deleteClip = DeleteClip(repository)
@@ -36,17 +38,37 @@ class EditorViewModel @Inject constructor(
 
     fun open(projectId: String) {
         if (this.projectId == projectId) return
+        // A configuration change keeps this ViewModel, but a process death does not.
+        // Restore the editor viewport from SavedStateHandle when reopening the same project.
+        val restoring = savedStateHandle.get<String>(KEY_PROJECT_ID) == projectId
         this.projectId = projectId
         undoStack.clear()
         redoStack.clear()
-        _uiState.update {
+        updateState {
             it.copy(
                 projectId = projectId,
                 isLoading = true,
                 tracks = emptyList(),
                 totalDurationMs = 0L,
-                playheadMs = 0L,
-                selectedClipId = null,
+                playheadMs = if (restoring) {
+                    savedStateHandle.get<Long>(KEY_PLAYHEAD_MS) ?: 0L
+                } else {
+                    0L
+                },
+                selectedClipId = if (restoring) {
+                    savedStateHandle.get<String>(KEY_SELECTED_CLIP_ID)
+                } else {
+                    null
+                },
+                pixelsPerSecond = if (restoring) {
+                    (savedStateHandle.get<Float>(KEY_PIXELS_PER_SECOND)
+                        ?: EditorUiState.DEFAULT_PIXELS_PER_SECOND).coerceIn(
+                        EditorUiState.MIN_PIXELS_PER_SECOND,
+                        EditorUiState.MAX_PIXELS_PER_SECOND,
+                    )
+                } else {
+                    it.pixelsPerSecond
+                },
                 scrollRequest = null,
                 canUndo = false,
                 canRedo = false,
@@ -58,7 +80,7 @@ class EditorViewModel @Inject constructor(
                 if (graph != null) {
                     applyGraph(graph)
                 } else {
-                    _uiState.update { it.copy(isLoading = false) }
+                    updateState { it.copy(isLoading = false) }
                 }
             }
         }
@@ -71,7 +93,7 @@ class EditorViewModel @Inject constructor(
         val selection = current.selectedClipId?.takeIf { id ->
             graph.clips.any { it.id == id } || graph.layers.any { it.id == id }
         }
-        _uiState.update {
+        updateState {
             it.copy(
                 projectName = graph.project.name,
                 isLoading = false,
@@ -90,27 +112,28 @@ class EditorViewModel @Inject constructor(
             EditorEvent.Undo -> undo()
             EditorEvent.Redo -> redo()
             EditorEvent.Export -> Unit
-            EditorEvent.TogglePlayPause -> _uiState.update {
+            EditorEvent.TogglePlayPause -> updateState {
                 it.copy(isPlaying = !it.isPlaying)
             }
 
-            EditorEvent.SkipToStart -> _uiState.update {
+            EditorEvent.SkipToStart -> updateState {
                 it.copy(isPlaying = false, playheadMs = 0L)
             }
 
-            EditorEvent.ToggleFullscreen -> _uiState.update {
+            EditorEvent.ToggleFullscreen -> updateState {
                 it.copy(isFullscreen = !it.isFullscreen)
             }
 
             is EditorEvent.Seek -> seek(event.ms, event.snapWindowMs)
-            is EditorEvent.SelectClip -> _uiState.update {
+            is EditorEvent.SelectClip -> updateState {
                 it.copy(selectedClipId = event.clipId)
             }
 
             is EditorEvent.AddMedia -> addMedia(event.uri)
             is EditorEvent.TrimClip -> trimClip(event)
+            is EditorEvent.MoveClip -> moveClip(event)
             is EditorEvent.DeleteClip -> deleteSelectedClip()
-            is EditorEvent.Zoom -> _uiState.update {
+            is EditorEvent.Zoom -> updateState {
                 it.copy(
                     pixelsPerSecond = event.pixelsPerSecond.coerceIn(
                         EditorUiState.MIN_PIXELS_PER_SECOND,
@@ -159,7 +182,7 @@ class EditorViewModel @Inject constructor(
         } else {
             clamped
         }
-        _uiState.update { it.copy(playheadMs = snapped.coerceIn(0L, total)) }
+        updateState { it.copy(playheadMs = snapped.coerceIn(0L, total)) }
     }
 
     private fun addMedia(uri: String) {
@@ -169,7 +192,7 @@ class EditorViewModel @Inject constructor(
             pushUndo()
             val clip = addClip(id, uri, atMs) ?: return@launch
             val generation = ++scrollGeneration
-            _uiState.update {
+            updateState {
                 it.copy(
                     selectedClipId = clip.id,
                     scrollRequest = TimelineScrollRequest(generation, clip.startMs),
@@ -206,6 +229,57 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    private fun moveClip(event: EditorEvent.MoveClip) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val trackCount = _uiState.value.tracks.size.coerceAtLeast(1)
+            val newTrackIndex = event.newTrackIndex.coerceIn(0, trackCount - 1)
+            val requestedStart = event.newStartMs.coerceAtLeast(0L)
+            val siblings = repository.getClips(id)
+                .filter { it.id != clip.id && it.trackIndex == newTrackIndex }
+            val resolvedStart = resolveStart(
+                requestedStart = requestedStart,
+                durationMs = clip.timelineDurationMs.coerceAtLeast(0L),
+                siblings = siblings,
+            ) ?: return@launch
+            if (clip.startMs == resolvedStart && clip.trackIndex == newTrackIndex) {
+                return@launch
+            }
+            pushUndo()
+            repository.updateClip(
+                clip.copy(startMs = resolvedStart, trackIndex = newTrackIndex),
+            )
+            updateState { it.copy(selectedClipId = clip.id) }
+            recomputeProject(id)
+            updateHistoryFlags()
+        }
+    }
+
+    private fun resolveStart(
+        requestedStart: Long,
+        durationMs: Long,
+        siblings: List<Clip>,
+    ): Long? {
+        fun overlaps(start: Long): Boolean {
+            val end = start + durationMs
+            return siblings.any { other ->
+                val otherStart = other.startMs
+                val otherEnd = other.startMs + other.timelineDurationMs
+                start < otherEnd && otherStart < end
+            }
+        }
+        if (!overlaps(requestedStart)) return requestedStart
+        val candidates = buildList {
+            add(0L)
+            siblings.forEach { sibling ->
+                add(sibling.startMs + sibling.timelineDurationMs)
+                add(sibling.startMs - durationMs)
+            }
+        }.filter { it >= 0L && !overlaps(it) }
+        return candidates.minByOrNull { kotlin.math.abs(it - requestedStart) }
+    }
+
     private fun deleteSelectedClip() {
         val selected = _uiState.value.selectedClipId ?: return
         val id = projectId ?: return
@@ -213,7 +287,7 @@ class EditorViewModel @Inject constructor(
             if (repository.getClip(selected) == null) return@launch
             pushUndo()
             deleteClip(selected)
-            _uiState.update { it.copy(selectedClipId = null) }
+            updateState { it.copy(selectedClipId = null) }
             recomputeProject(id)
             updateHistoryFlags()
         }
@@ -268,8 +342,16 @@ class EditorViewModel @Inject constructor(
         )
     }
 
+    private fun updateState(transform: (EditorUiState) -> EditorUiState) {
+        val newState = _uiState.updateAndGet(transform)
+        savedStateHandle[KEY_PROJECT_ID] = newState.projectId
+        savedStateHandle[KEY_PLAYHEAD_MS] = newState.playheadMs
+        savedStateHandle[KEY_SELECTED_CLIP_ID] = newState.selectedClipId
+        savedStateHandle[KEY_PIXELS_PER_SECOND] = newState.pixelsPerSecond
+    }
+
     private fun updateHistoryFlags() {
-        _uiState.update {
+        updateState {
             it.copy(
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
@@ -284,5 +366,9 @@ class EditorViewModel @Inject constructor(
 
     private companion object {
         const val HISTORY_LIMIT = 50
+        const val KEY_PROJECT_ID = "editor.projectId"
+        const val KEY_PLAYHEAD_MS = "editor.playheadMs"
+        const val KEY_SELECTED_CLIP_ID = "editor.selectedClipId"
+        const val KEY_PIXELS_PER_SECOND = "editor.pixelsPerSecond"
     }
 }
