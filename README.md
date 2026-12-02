@@ -38,6 +38,8 @@ The supplied JDK in this environment is headless and has no `jlink`; the bundled
 - `ProjectUseCasesTest`: create, rename, delete, add clip and split clip.
 - `ProjectRepositoryImplTest`: Room round-trip against an in-memory database, ordering,
   updates and delete cascade.
+- `ModelSurfaceTest`: the 25 documented blend modes plus the complete effect, layer and
+  aspect-ratio families.
 
 ### UNVERIFIED
 
