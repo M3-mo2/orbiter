@@ -1,36 +1,53 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.orbiter.feature.editor
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.orbiter.core.domain.repository.ProjectRepository
 import com.orbiter.core.domain.usecase.AddClip
 import com.orbiter.core.domain.usecase.DeleteClip
+import com.orbiter.core.domain.usecase.SplitClip
+import com.orbiter.core.media.MediaDurationReader
+import com.orbiter.core.media.TimelineCompositionFactory
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Project
 import com.orbiter.core.model.ProjectGraph
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class EditorViewModel @Inject constructor(
     private val repository: ProjectRepository,
     private val savedStateHandle: SavedStateHandle,
+    @ApplicationContext appContext: Context,
 ) : ViewModel() {
     private val addClip = AddClip(repository)
     private val deleteClip = DeleteClip(repository)
+    private val splitClip = SplitClip(repository)
+    private val compositionFactory = TimelineCompositionFactory(appContext)
+    private val durationReader = MediaDurationReader(appContext)
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
     private var projectId: String? = null
     private var observeJob: Job? = null
+    private var compositionJob: Job? = null
+    private var compositionGeneration = 0L
+    private var seekGeneration = 0L
+    private var resumeAfterScrub = false
     private var scrollGeneration = 0L
 
     private val undoStack = ArrayDeque<List<Clip>>()
@@ -44,12 +61,18 @@ class EditorViewModel @Inject constructor(
         this.projectId = projectId
         undoStack.clear()
         redoStack.clear()
+        compositionJob?.cancel()
+        compositionGeneration++
+        seekGeneration = 0L
+        resumeAfterScrub = false
         updateState {
             it.copy(
                 projectId = projectId,
                 isLoading = true,
                 tracks = emptyList(),
                 totalDurationMs = 0L,
+                compositionDurationMs = 0L,
+                composition = null,
                 playheadMs = if (restoring) {
                     savedStateHandle.get<Long>(KEY_PLAYHEAD_MS) ?: 0L
                 } else {
@@ -70,6 +93,8 @@ class EditorViewModel @Inject constructor(
                     it.pixelsPerSecond
                 },
                 scrollRequest = null,
+                seekRequest = null,
+                snackbarMessage = null,
                 canUndo = false,
                 canRedo = false,
             )
@@ -104,6 +129,32 @@ class EditorViewModel @Inject constructor(
             )
         }
         updateHistoryFlags()
+        rebuildComposition(graph.clips)
+    }
+
+    private fun rebuildComposition(clips: List<Clip>) {
+        val generation = ++compositionGeneration
+        compositionJob?.cancel()
+        compositionJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                compositionFactory.buildWithReport(clips)
+            }
+            if (generation != compositionGeneration) return@launch
+            val message = result.problems
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(separator = "\n")
+            updateState {
+                it.copy(
+                    composition = result.composition,
+                    compositionDurationMs = result.durationMs,
+                    snackbarMessage = message ?: it.snackbarMessage,
+                    playheadMs = it.playheadMs.coerceIn(
+                        0L,
+                        result.durationMs.coerceAtLeast(0L),
+                    ),
+                )
+            }
+        }
     }
 
     fun onEvent(event: EditorEvent) {
@@ -112,19 +163,33 @@ class EditorViewModel @Inject constructor(
             EditorEvent.Undo -> undo()
             EditorEvent.Redo -> redo()
             EditorEvent.Export -> Unit
-            EditorEvent.TogglePlayPause -> updateState {
-                it.copy(isPlaying = !it.isPlaying)
-            }
+            EditorEvent.TogglePlayPause -> togglePlayPause()
 
             EditorEvent.SkipToStart -> updateState {
-                it.copy(isPlaying = false, playheadMs = 0L)
+                it.copy(
+                    isPlaying = false,
+                    playheadMs = 0L,
+                    seekRequest = PlayerSeekRequest(++seekGeneration, 0L),
+                )
             }
 
             EditorEvent.ToggleFullscreen -> updateState {
                 it.copy(isFullscreen = !it.isFullscreen)
             }
 
+            EditorEvent.BeginScrub -> beginScrub()
+            EditorEvent.EndScrub -> endScrub()
+            EditorEvent.SplitAtPlayhead -> splitAtPlayhead()
+            EditorEvent.SnackbarShown -> updateState { it.copy(snackbarMessage = null) }
             is EditorEvent.Seek -> seek(event.ms, event.snapWindowMs)
+            is EditorEvent.PlaybackTick -> playbackTick(event.positionMs)
+            is EditorEvent.PlaybackStateChanged -> updateState {
+                it.copy(isPlaying = event.isPlaying)
+            }
+            is EditorEvent.CompositionDuration -> updateState {
+                it.copy(compositionDurationMs = event.durationMs.coerceAtLeast(0L))
+            }
+            EditorEvent.PlaybackEnded -> updateState { it.copy(isPlaying = false) }
             is EditorEvent.SelectClip -> updateState {
                 it.copy(selectedClipId = event.clipId)
             }
@@ -158,9 +223,47 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    private fun togglePlayPause() {
+        val state = _uiState.value
+        if (!state.isPlaying) {
+            val duration = effectiveDuration(state)
+            if (duration > 0L && state.playheadMs >= duration - 1L) {
+                updateState {
+                    it.copy(
+                        playheadMs = 0L,
+                        seekRequest = PlayerSeekRequest(++seekGeneration, 0L),
+                    )
+                }
+            }
+        }
+        updateState { it.copy(isPlaying = !it.isPlaying) }
+    }
+
+    private fun beginScrub() {
+        val state = _uiState.value
+        resumeAfterScrub = state.isPlaying
+        if (state.isPlaying) {
+            updateState { it.copy(isPlaying = false) }
+        }
+    }
+
+    private fun endScrub() {
+        if (resumeAfterScrub) {
+            updateState { it.copy(isPlaying = true) }
+        }
+        resumeAfterScrub = false
+    }
+
+    private fun playbackTick(positionMs: Long) {
+        val state = _uiState.value
+        if (!state.isPlaying) return
+        val total = effectiveDuration(state)
+        updateState { it.copy(playheadMs = positionMs.coerceIn(0L, total)) }
+    }
+
     private fun seek(rawMs: Long, snapWindowMs: Long) {
         val state = _uiState.value
-        val total = state.totalDurationMs
+        val total = effectiveDuration(state)
         val clamped = rawMs.coerceIn(0L, total)
         val edges = buildList {
             add(0L)
@@ -182,15 +285,59 @@ class EditorViewModel @Inject constructor(
         } else {
             clamped
         }
-        updateState { it.copy(playheadMs = snapped.coerceIn(0L, total)) }
+        val position = snapped.coerceIn(0L, total)
+        updateState {
+            it.copy(
+                playheadMs = position,
+                seekRequest = PlayerSeekRequest(++seekGeneration, position),
+            )
+        }
+    }
+
+    private fun effectiveDuration(state: EditorUiState): Long =
+        state.compositionDurationMs.takeIf { it > 0L } ?: state.totalDurationMs
+
+    private fun splitAtPlayhead() {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val state = _uiState.value
+            val atMs = state.playheadMs
+            val clips = repository.getClips(id)
+            val target = state.selectedClipId
+                ?.let { selected -> clips.firstOrNull { it.id == selected } }
+                ?: clips
+                    .filter { clip ->
+                        clip.trackIndex <= 0 &&
+                            atMs > clip.startMs &&
+                            atMs < clip.startMs + clip.timelineDurationMs
+                    }
+                    .minByOrNull { it.trackIndex }
+                ?: return@launch
+            if (atMs <= target.startMs || atMs >= target.startMs + target.timelineDurationMs) {
+                return@launch
+            }
+            pushUndo()
+            val halves = splitClip(target.id, atMs)
+            if (halves.size < 2) {
+                undoStack.removeLastOrNull()
+                updateHistoryFlags()
+                return@launch
+            }
+            updateState { it.copy(selectedClipId = halves[0].id) }
+            recomputeProject(id)
+            updateHistoryFlags()
+        }
     }
 
     private fun addMedia(uri: String) {
         val id = projectId ?: return
         viewModelScope.launch {
             val atMs = _uiState.value.playheadMs
+            val sourceDurationMs = withContext(Dispatchers.IO) {
+                durationReader.readDurationMs(uri)
+            } ?: AddClip.DEFAULT_CLIP_DURATION_MS
             pushUndo()
-            val clip = addClip(id, uri, atMs) ?: return@launch
+            val clip = addClip(id, uri, atMs, sourceDurationMs) ?: return@launch
             val generation = ++scrollGeneration
             updateState {
                 it.copy(
@@ -207,8 +354,11 @@ class EditorViewModel @Inject constructor(
         viewModelScope.launch {
             val clip = repository.getClip(event.clipId) ?: return@launch
             val startMs = event.startMs.coerceAtLeast(0L)
-            val trimStart = event.trimStartMs.coerceAtLeast(0L)
-            val trimEnd = event.trimEndMs.coerceAtLeast(trimStart + 1L)
+            val upperBound = maxOf(clip.durationMs, clip.trimEndMs)
+                .coerceAtLeast(Clip.MIN_TRIM_MS)
+            val trimEnd = event.trimEndMs.coerceIn(Clip.MIN_TRIM_MS, upperBound)
+            val maxTrimStart = (trimEnd - Clip.MIN_TRIM_MS).coerceAtLeast(0L)
+            val trimStart = event.trimStartMs.coerceIn(0L, maxTrimStart)
             if (
                 clip.startMs == startMs &&
                 clip.trimStartMs == trimStart &&

@@ -10,6 +10,7 @@ A clean-room Android video editor that follows the product surface documented in
 | M1 — buildable skeleton | Verified | Multi-module Gradle build, Compose theme, Hilt, Room and Media3 wired. |
 | M2 — project model and persistence | Verified (build/tests) | Immutable model, Room schema with exported schema, repository round-trip tests, dashboard with create/rename/delete. |
 | M3 — the editor screen | Implemented, awaiting CI | MVI editor with preview, transport, multi-track timeline (scroll, pinch zoom, trim handles, snapping), tool tray and photo picker. Device rendering UNVERIFIED. |
+| M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
 
 ## What works in M3
 
@@ -39,6 +40,22 @@ A clean-room Android video editor that follows the product surface documented in
   clip at the playhead; the timeline scrolls the new clip into view.
 - Deleting a selected clip ripples the later clips on its track left, closing the gap.
 - `:core:domain` gained a tested `DeleteClip` use case. `:core:data` is unchanged.
+
+## What works in M4
+
+- `:core:media` gained `TimelineCompositionFactory`, which turns the timeline clips into a
+  Media3 `Composition` with the source trims applied and a native `addGap` black segment
+  for holes between clips. A source that cannot be opened is skipped and reported instead
+  of failing the whole composition.
+- `MediaDurationReader` uses `MediaMetadataRetriever` before a picked clip is inserted, so
+  a clip starts with its real duration instead of a placeholder.
+- The editor preview is a real `CompositionPlayer` surface, created once per screen and
+  released on dispose. Play/pause drives the player; a frame tick while playing feeds the
+  player position back into the playhead. Seeking and ruler scrubbing seek the player, and
+  scrubbing pauses first, resuming on release when it was playing.
+- The transport total is the composition duration. Trim edges enforce a 200 ms minimum
+  range, split at the playhead partitions the source trim exactly, and unreadable clips
+  are surfaced in a snackbar.
 
 ### Editor layout (for a human to check without a build)
 
@@ -90,3 +107,7 @@ following runtime behaviours are **UNVERIFIED**:
 - Rotating the device on the dashboard and inside the editor, including the landscape-only
   editor orientation and `SavedStateHandle` restoration after process death.
 - Compose animation/preview of the timeline at different pixel densities.
+- **M4 playback** — no emulator is available here, so composing and playing the Media3
+  sequence, the visible video surface, seeking/scrubbing and audio output are **UNVERIFIED**.
+  The code is wired to the Media3 1.5.1 `CompositionPlayer` and reads correctly, but the
+  preview was not observed on a device.

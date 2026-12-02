@@ -1,9 +1,12 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.orbiter.feature.editor
 
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +34,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,8 +43,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +70,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import com.orbiter.core.media.TimelineCompositionFactory
 import com.orbiter.core.ui.theme.OrbiterPalette
 import java.util.Locale
 
@@ -81,6 +92,13 @@ fun EditorRoute(
         viewModel.open(projectId)
     }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val message = uiState.snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.onEvent(EditorEvent.SnackbarShown)
+    }
 
     // Only the editor destination is held to landscape. We deliberately do not declare
     // screenOrientation on MainActivity, because that same activity also hosts the
@@ -114,6 +132,7 @@ fun EditorRoute(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
             )
         },
+        snackbarHostState = snackbarHostState,
         modifier = modifier,
     )
 }
@@ -124,13 +143,70 @@ fun EditorScreen(
     onEvent: (EditorEvent) -> Unit,
     onBack: () -> Unit,
     onPickMedia: () -> Unit,
+    snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val context = LocalContext.current
+    val player = remember {
+        TimelineCompositionFactory().previewCompositionPlayer(context)
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                onEvent(EditorEvent.PlaybackStateChanged(isPlaying))
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    onEvent(EditorEvent.PlaybackEnded)
+                }
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                val durationMs = player.duration
+                if (durationMs != C.TIME_UNSET && durationMs > 0L) {
+                    onEvent(EditorEvent.CompositionDuration(durationMs))
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(player, uiState.composition) {
+        val composition = uiState.composition ?: return@LaunchedEffect
+        player.setComposition(composition)
+        player.prepare()
+        player.seekTo(uiState.playheadMs)
+    }
+
+    LaunchedEffect(uiState.seekRequest) {
+        val request = uiState.seekRequest ?: return@LaunchedEffect
+        player.seekTo(request.positionMs)
+    }
+
+    LaunchedEffect(uiState.isPlaying) {
+        if (uiState.isPlaying) {
+            player.play()
+            while (true) {
+                onEvent(EditorEvent.PlaybackTick(player.currentPosition))
+                withFrameNanos { }
+            }
+        } else {
+            player.pause()
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(OrbiterPalette.Background),
     ) {
+        Column(modifier = Modifier.fillMaxSize()) {
         if (!uiState.isFullscreen) {
             EditorTopBar(
                 uiState = uiState,
@@ -151,6 +227,7 @@ fun EditorScreen(
             PreviewSurface(
                 uiState = uiState,
                 onEvent = onEvent,
+                player = player,
                 modifier = if (uiState.isFullscreen) {
                     Modifier
                         .fillMaxWidth()
@@ -186,6 +263,11 @@ fun EditorScreen(
                 )
             }
         }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 }
 
@@ -267,6 +349,7 @@ private fun EditorTopBar(
 private fun PreviewSurface(
     uiState: EditorUiState,
     onEvent: (EditorEvent) -> Unit,
+    player: Player,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -278,6 +361,18 @@ private fun PreviewSurface(
             .background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
+        AndroidView(
+            factory = { context ->
+                SurfaceView(context).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    player.setVideoSurfaceView(this)
+                }
+            },
+            update = { surfaceView ->
+                player.setVideoSurfaceView(surfaceView)
+            },
+            modifier = Modifier.matchParentSize(),
+        )
         Text(
             text = "Frame preview",
             color = OrbiterPalette.Unselected,
@@ -322,7 +417,7 @@ private fun TransportRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "${formatTime(uiState.playheadMs)} / ${formatTime(uiState.totalDurationMs)}",
+            text = "${formatTime(uiState.playheadMs)} / ${formatTime(uiState.compositionDurationMs)}",
             color = OrbiterPalette.OnSurface,
             fontSize = 12.sp,
         )
@@ -336,6 +431,12 @@ private fun TransportRow(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+        TextButton(
+            onClick = { onEvent(EditorEvent.SplitAtPlayhead) },
+            enabled = uiState.selectedClipId != null,
+        ) {
+            Text(text = "Split", fontSize = 12.sp)
         }
         if (uiState.selectedClipId != null) {
             TextButton(onClick = { onEvent(EditorEvent.DeleteClip(uiState.selectedClipId)) }) {

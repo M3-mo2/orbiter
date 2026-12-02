@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.orbiter.core.model.Clip
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.timeline.TimelineTokens
 
@@ -170,6 +171,8 @@ fun EditorTimeline(
                     TimeRuler(
                         pixelsPerSecondPx = ppsPx,
                         onSeek = { ms -> onEvent(EditorEvent.Seek(ms, snapWindowMs)) },
+                        onScrubStart = { onEvent(EditorEvent.BeginScrub) },
+                        onScrubEnd = { onEvent(EditorEvent.EndScrub) },
                         onAutoScroll = { x -> requestAutoScroll(x) },
                         onAutoScrollStop = { stopAutoScroll() },
                         scrollXProvider = scrollXProvider,
@@ -225,6 +228,8 @@ private fun EmptyTimelineHint() {
 private fun TimeRuler(
     pixelsPerSecondPx: Float,
     onSeek: (Long) -> Unit,
+    onScrubStart: () -> Unit,
+    onScrubEnd: () -> Unit,
     onAutoScroll: (Float) -> Unit,
     onAutoScrollStop: () -> Unit,
     scrollXProvider: () -> Float,
@@ -248,6 +253,7 @@ private fun TimeRuler(
             .pointerInput(pixelsPerSecondPx) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        onScrubStart()
                         onAutoScroll(offset.x - scrollXProvider())
                     },
                     onHorizontalDrag = { change, _ ->
@@ -255,8 +261,14 @@ private fun TimeRuler(
                         onSeek((change.position.x / pixelsPerSecondPx * 1000f).toLong())
                         onAutoScroll(change.position.x - scrollXProvider())
                     },
-                    onDragEnd = { onAutoScrollStop() },
-                    onDragCancel = { onAutoScrollStop() },
+                    onDragEnd = {
+                        onScrubEnd()
+                        onAutoScrollStop()
+                    },
+                    onDragCancel = {
+                        onScrubEnd()
+                        onAutoScrollStop()
+                    },
                 )
             },
     ) {
@@ -354,10 +366,13 @@ private fun TimelineClipBlock(
     scrollXProvider: () -> Float,
 ) {
     val density = LocalDensity.current
-    val minWidthPx = with(density) { 24.dp.toPx() }
+    val safeSpeed = block.speed.coerceAtLeast(0.01f)
+    val minWidthPx = with(density) {
+        (Clip.MIN_TRIM_MS / safeSpeed / 1000f * pixelsPerSecondPx)
+            .coerceAtLeast(24.dp.toPx())
+    }
     val baseStartPx = block.startMs / 1000f * pixelsPerSecondPx
     val baseWidthPx = (block.durationMs / 1000f * pixelsPerSecondPx).coerceAtLeast(minWidthPx)
-    val safeSpeed = block.speed.coerceAtLeast(0.01f)
 
     // Trim and move offsets are frame-local interaction state: they only exist while a
     // finger is down, so they stay as plain remember state and are not restored.
@@ -516,7 +531,7 @@ private fun TimelineClipBlock(
                         val newTrimStart = (
                             block.trimStartMs +
                                 (deltaTimeline * safeSpeed).toLong()
-                            ).coerceIn(0L, (block.trimEndMs - 1L).coerceAtLeast(0L))
+                            ).coerceIn(0L, (block.trimEndMs - Clip.MIN_TRIM_MS).coerceAtLeast(0L))
                         onTrim(newStart, newTrimStart, block.trimEndMs)
                     }
                     activeEdge = TrimEdge.NONE
@@ -536,11 +551,15 @@ private fun TimelineClipBlock(
                     val clamped = rightClamped(dragX)
                     val deltaTimeline = (clamped / pixelsPerSecondPx * 1000f).toLong()
                     if (deltaTimeline != 0L) {
-                        val upperBound = maxOf(block.sourceDurationMs, block.trimEndMs)
+                        val upperBound = maxOf(
+                            block.sourceDurationMs,
+                            block.trimEndMs,
+                            block.trimStartMs + Clip.MIN_TRIM_MS,
+                        )
                         val newTrimEnd = (
                             block.trimEndMs +
                                 (deltaTimeline * safeSpeed).toLong()
-                            ).coerceIn(block.trimStartMs + 1L, upperBound)
+                            ).coerceIn(block.trimStartMs + Clip.MIN_TRIM_MS, upperBound)
                         onTrim(block.startMs, block.trimStartMs, newTrimEnd)
                     }
                     activeEdge = TrimEdge.NONE

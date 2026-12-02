@@ -25,5 +25,8 @@ data class Clip(
 
     companion object {
         const val MIN_SPEED = 0.01f
+
+        /** A trim range may never be shorter than this, in source milliseconds. */
+        const val MIN_TRIM_MS = 200L
     }
 }

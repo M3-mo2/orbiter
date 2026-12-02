@@ -1,5 +1,8 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.orbiter.feature.editor
 
+import androidx.media3.transformer.Composition
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
@@ -45,17 +48,26 @@ data class TimelineScrollRequest(
     val toMs: Long,
 )
 
+data class PlayerSeekRequest(
+    val generation: Long,
+    val positionMs: Long,
+)
+
 data class EditorUiState(
     val projectId: String = "",
     val projectName: String = "",
     val isLoading: Boolean = true,
     val tracks: List<TimelineTrack> = emptyList(),
     val totalDurationMs: Long = 0L,
+    val compositionDurationMs: Long = 0L,
+    val composition: Composition? = null,
     val playheadMs: Long = 0L,
     val isPlaying: Boolean = false,
     val pixelsPerSecond: Float = DEFAULT_PIXELS_PER_SECOND,
     val selectedClipId: String? = null,
     val scrollRequest: TimelineScrollRequest? = null,
+    val seekRequest: PlayerSeekRequest? = null,
+    val snackbarMessage: String? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val isFullscreen: Boolean = false,
@@ -92,7 +104,15 @@ sealed interface EditorEvent {
     data object TogglePlayPause : EditorEvent
     data object SkipToStart : EditorEvent
     data object ToggleFullscreen : EditorEvent
+    data object BeginScrub : EditorEvent
+    data object EndScrub : EditorEvent
+    data object SplitAtPlayhead : EditorEvent
+    data object SnackbarShown : EditorEvent
     data class Seek(val ms: Long, val snapWindowMs: Long = 0L) : EditorEvent
+    data class PlaybackTick(val positionMs: Long) : EditorEvent
+    data class PlaybackStateChanged(val isPlaying: Boolean) : EditorEvent
+    data class CompositionDuration(val durationMs: Long) : EditorEvent
+    data object PlaybackEnded : EditorEvent
     data class SelectClip(val clipId: String?) : EditorEvent
     data class AddMedia(val uri: String) : EditorEvent
     data class TrimClip(

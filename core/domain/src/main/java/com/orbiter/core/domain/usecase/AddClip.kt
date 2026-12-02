@@ -10,12 +10,17 @@ class AddClip(
     private val clock: () -> Long = System::currentTimeMillis,
     private val defaultDurationMs: Long = DEFAULT_CLIP_DURATION_MS,
 ) {
-    suspend operator fun invoke(projectId: String, uri: String, atMs: Long): Clip? {
+    suspend operator fun invoke(
+        projectId: String,
+        uri: String,
+        atMs: Long,
+        sourceDurationMs: Long = defaultDurationMs,
+    ): Clip? {
         val project = repository.getProject(projectId) ?: return null
         val clips = repository.getClips(projectId)
         val lastTrack = clips.maxOfOrNull { it.trackIndex } ?: 0
         val startMs = atMs.coerceAtLeast(0L)
-        val durationMs = defaultDurationMs.coerceAtLeast(1L)
+        val durationMs = sourceDurationMs.coerceAtLeast(1L)
 
         val clip = Clip(
             id = idProvider(),
