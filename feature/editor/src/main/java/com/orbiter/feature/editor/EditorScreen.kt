@@ -189,6 +189,8 @@ fun EditorScreen(
     }
 
     LaunchedEffect(player, uiState.composition) {
+        // CompositionPlayer.setComposition throws IllegalArgumentException when the
+        // composition holds gaps or no sequence, so nothing is set until a clip exists.
         val composition = uiState.composition ?: return@LaunchedEffect
         player.setComposition(composition)
         player.prepare()

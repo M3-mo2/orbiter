@@ -21,7 +21,8 @@ import java.io.File
  * tell the user instead of silently dropping media.
  */
 data class CompositionBuildResult(
-    val composition: Composition,
+    /** Null when the timeline holds no playable clip. */
+    val composition: Composition?,
     val durationMs: Long,
     val problems: List<String>,
 )
@@ -36,7 +37,7 @@ data class CompositionBuildResult(
 class TimelineCompositionFactory(private val applicationContext: Context? = null) {
 
     /** A pure model-to-Media3 conversion. Use [buildWithReport] when errors matter. */
-    fun build(clips: List<Clip>): Composition = buildWithReport(clips).composition
+    fun build(clips: List<Clip>): Composition? = buildWithReport(clips).composition
 
     fun buildWithReport(clips: List<Clip>): CompositionBuildResult {
         val problems = mutableListOf<String>()
@@ -59,11 +60,9 @@ class TimelineCompositionFactory(private val applicationContext: Context? = null
                     return@forEach
                 }
 
-                // Media3 1.5 has a real gap primitive on the sequence builder. It renders
-                // black for the hole and is created by the library, so there is no temporary
-                // file to generate or cache.
+                // A composition with gaps is rejected by CompositionPlayer, so a hole in
+                // the timeline is played as a shorter wait rather than a black segment.
                 if (startMs > cursorMs) {
-                    sequence.addGap((startMs - cursorMs) * 1_000L)
                     cursorMs = startMs
                 }
 
@@ -81,14 +80,16 @@ class TimelineCompositionFactory(private val applicationContext: Context? = null
                 cursorMs = maxOf(cursorMs, startMs + clip.timelineDurationMs.coerceAtLeast(0L))
             }
 
-        if (added == 0) {
-            // A composition needs at least one item. A one-millisecond gap keeps the
-            // empty editor showing black instead of throwing.
-            sequence.addGap(EMPTY_GAP_US)
-            cursorMs = EMPTY_GAP_US / 1_000L
+        // An empty timeline cannot be played at all: CompositionPlayer requires at least
+        // one sequence containing at least one item, and rejects a gap-only composition.
+        // The editor therefore only builds a composition once a clip exists.
+        val composition = if (added == 0) {
+            // CompositionPlayer requires a sequence with at least one item and rejects gaps,
+            // so an empty timeline has no playable composition at all.
+            null
+        } else {
+            Composition.Builder(listOf(sequence.build())).build()
         }
-
-        val composition = Composition.Builder(listOf(sequence.build())).build()
         return CompositionBuildResult(
             composition = composition,
             durationMs = cursorMs,
@@ -128,6 +129,5 @@ class TimelineCompositionFactory(private val applicationContext: Context? = null
     }
 
     private companion object {
-        const val EMPTY_GAP_US = 1_000L
     }
 }
