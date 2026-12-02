@@ -1,5 +1,6 @@
 package com.orbiter.feature.editor.timeline
 
+import com.orbiter.core.model.Clip
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -136,6 +137,7 @@ fun TimelineCanvas(
                             rulerHeightPx = rulerHeightPx,
                                         handleSlopPx = handleSlopPx,
                             playheadSlopPx = playheadSlopPx,
+                            rowHeightPx = rowHeightPx,
                         )
 
                         var moved = false
@@ -345,6 +347,7 @@ fun TimelineCanvas(
                 movingClipId = movingClipId,
                 handlesAlpha = handlesAlpha,
                 minClipWidthPx = minClipWidthPx,
+                rowHeightPx = rowHeightPx,
             )
         }
     }
@@ -362,6 +365,7 @@ private fun DrawScope.drawTimeline(
     movingClipId: String?,
     handlesAlpha: Float,
     minClipWidthPx: Float,
+    rowHeightPx: Float,
 ) {
     val clipCorner = TimelineTokens.clipCornerRadius.toPx()
     val borderInset = TimelineTokens.clipBorderInset.toPx()
@@ -744,6 +748,7 @@ private fun resolveGestureTarget(
     scrollPx: Float,
     playheadX: Float,
     rulerHeightPx: Float,
+    rowHeightPx: Float,
     handleSlopPx: Float,
     playheadSlopPx: Float,
 ): GestureTarget {

@@ -49,9 +49,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,13 +75,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.orbiter.core.ui.theme.OrbiterPalette
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.orbiter.core.media.TimelineCompositionFactory
-import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.feature.editor.timeline.TimelineCanvas
 import java.util.Locale
 
@@ -152,6 +153,10 @@ fun EditorScreen(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
+    var lastTool by remember { mutableStateOf(EditorTool.MEDIA) }
+    activeTool?.let { lastTool = it }
+
     val context = LocalContext.current
     val player = remember {
         TimelineCompositionFactory().previewCompositionPlayer(context)
@@ -207,53 +212,16 @@ fun EditorScreen(
         }
     }
 
-    var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
-    var lastTool by remember { mutableStateOf(EditorTool.MEDIA) }
-    activeTool?.let { lastTool = it }
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(OrbiterPalette.Background),
     ) {
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp),
+        )
         Column(modifier = Modifier.fillMaxSize()) {
-        if (!uiState.isFullscreen) {
-            EditorTopBar(
-                uiState = uiState,
-                onEvent = onEvent,
-                onBack = onBack,
-            )
-        }
-        if (uiState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = OrbiterPalette.Accent)
-            }
-        } else {
-            PreviewSurface(
-                uiState = uiState,
-                onEvent = onEvent,
-                player = player,
-                modifier = if (uiState.isFullscreen) {
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(min = 180.dp)
-                },
-            )
-            TransportRow(
-                uiState = uiState,
-                onEvent = onEvent,
-            )
-
             if (!uiState.isFullscreen) {
                 EditorTopBar(
                     uiState = uiState,
@@ -274,6 +242,7 @@ fun EditorScreen(
                 PreviewSurface(
                     uiState = uiState,
                     onEvent = onEvent,
+                    player = player,
                     modifier = if (uiState.isFullscreen) {
                         Modifier
                             .fillMaxWidth()
@@ -366,11 +335,6 @@ private fun ToolOptionsSheet(
         TextButton(onClick = onClose) {
             Text(text = "Done", color = OrbiterPalette.Accent)
         }
-        }
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 }
 
@@ -465,23 +429,10 @@ private fun PreviewSurface(
         contentAlignment = Alignment.Center,
     ) {
         AndroidView(
-            factory = { context ->
-                SurfaceView(context).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    player.setVideoSurfaceView(this)
-                }
+            factory = { ctx ->
+                SurfaceView(ctx).also { player.setVideoSurfaceView(it) }
             },
-            update = { surfaceView ->
-                player.setVideoSurfaceView(surfaceView)
-            },
-            modifier = Modifier.matchParentSize(),
-        )
-        Text(
-            text = "Frame preview",
-            color = OrbiterPalette.Unselected,
-            fontSize = 13.sp,
-            letterSpacing = 1.sp,
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            modifier = Modifier.fillMaxSize(),
         )
         Box(
             modifier = Modifier
@@ -520,7 +471,7 @@ private fun TransportRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "${formatTime(uiState.playheadMs)} / ${formatTime(uiState.compositionDurationMs)}",
+            text = "${formatTime(uiState.playheadMs)} / ${formatTime(uiState.totalDurationMs)}",
             color = OrbiterPalette.OnSurface,
             fontSize = 12.sp,
         )
@@ -534,12 +485,6 @@ private fun TransportRow(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-        }
-        TextButton(
-            onClick = { onEvent(EditorEvent.SplitAtPlayhead) },
-            enabled = uiState.selectedClipId != null,
-        ) {
-            Text(text = "Split", fontSize = 12.sp)
         }
         if (uiState.selectedClipId != null) {
             TextButton(onClick = { onEvent(EditorEvent.DeleteClip(uiState.selectedClipId)) }) {
