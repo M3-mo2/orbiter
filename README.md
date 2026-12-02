@@ -21,13 +21,16 @@ A clean-room Android video editor that follows the product surface documented in
 - **Preview surface** — a 16:9 black frame placeholder with a centred play/pause control.
 - **Transport row** — `mm:ss.SS` playhead / total time, skip-to-start, play/pause,
   contextual delete for the selected clip, and a fullscreen toggle.
-- **Timeline** — stacked video/audio/text tracks, 64dp track rows with 4dp gutters,
-  horizontal pan and pinch zoom (20–400 px/s), 6dp rounded clip blocks (video
-  `#20292C` with a 2dp `#07A499` leading edge, audio `#6843D3`, text `#2E2C3C`),
-  accent selection border with trim handles on both edges, drag-to-move for the selected
-  clip (horizontal changes its start, vertical retargets a track, with overlap snapping),
-  a time ruler with per-second ticks and labels every five seconds, and an accent playhead
-  with a triangular head that snaps to clip edges within 8dp.
+- **Timeline** — stacked video/audio/layer tracks built to the measured reference
+  geometry in `:core:ui` (`TimelineTokens`): 36dp rows with no gutters and alternating
+  `rowEven`/`rowOdd` backgrounds, 4dp rounded clip blocks with a 2dp inset selection
+  border, and a colour per clip kind (video is `rowEven` lightened 8%, text yellow,
+  sticker red, handwriting orange, effect blue, audio teal/violet/grey). Horizontal pan
+  and pinch zoom (20–400 px/s), 9dp trim handles with 20dp hit areas, drag-to-move for the
+  selected clip (horizontal changes its start, vertical retargets a track, with overlap
+  snapping), a 20dp time ruler with per-second ticks and 9sp labels every five seconds, an
+  18dp playhead container whose accent line runs through the rows, snap-to-edge within
+  8dp, and a 60dp auto-scroll margin while dragging.
 - **Rotation** — the editor resets its orientation to sensor landscape only while the
   editor destination is on screen; the dashboard keeps following the device. Editor
   viewport state (playhead, selection, zoom) is also kept in `SavedStateHandle`.
@@ -64,6 +67,8 @@ The supplied JDK in this environment is headless and has no `jlink`; the bundled
   updates and delete cascade.
 - `ModelSurfaceTest`: the 25 documented blend modes plus the complete effect, layer and
   aspect-ratio families.
+- `TimelineTokensTest`: every timeline dp/sp value and colour equals the measured
+  reference table in `docs/analysis/timeline.md`.
 
 ### UNVERIFIED
 

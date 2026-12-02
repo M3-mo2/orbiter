@@ -10,7 +10,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,11 +45,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.orbiter.core.ui.theme.OrbiterPalette
+import com.orbiter.core.ui.timeline.TimelineTokens
 
-private val ClipShape = RoundedCornerShape(6.dp)
-private val TrackHeight = 64.dp
-private val TrackGap = 4.dp
+private val ClipShape = RoundedCornerShape(TimelineTokens.clipCornerRadius)
+private val TrackHeight = TimelineTokens.layerRowHeight
+private val TrackGap = TimelineTokens.rowGap
 private val TrackRetargetHeight = TrackHeight + TrackGap
+
+/** Handling closer than this to a timeline edge starts an auto-scroll, capped at 600 dp/s. */
+private const val AUTO_SCROLL_MAX_DP_PER_SECOND = 600f
 
 @Composable
 fun EditorTimeline(
@@ -59,37 +64,73 @@ fun EditorTimeline(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .background(OrbiterPalette.Background)
+            .background(TimelineTokens.timelineBg)
             .clipToBounds(),
     ) {
         val density = LocalDensity.current
         val viewportWidthPx = with(density) { maxWidth.toPx() }
         val pps = uiState.pixelsPerSecond
+        val ppsPx = with(density) { pps.dp.toPx() }
         val displayDurationMs = maxOf(
             uiState.totalDurationMs,
             EditorUiState.MIN_TIMELINE_DURATION_MS,
         )
         val contentWidthPx = with(density) {
-            (displayDurationMs / 1000f * pps).toDp().toPx() + 64.dp.toPx()
+            (displayDurationMs / 1000f * pps).dp.toPx() + 64.dp.toPx()
         }
         val maxScroll = (contentWidthPx - viewportWidthPx).coerceAtLeast(0f)
         // User-visible scroll position survives configuration change; it is where they left the timeline.
         var scrollX by rememberSaveable { mutableStateOf(0f) }
+        var autoScrollVelocity by remember { mutableStateOf(0f) }
+
+        val autoScrollMarginPx = with(density) { TimelineTokens.autoScrollMargin.toPx() }
+        val autoScrollMaxPx = with(density) { AUTO_SCROLL_MAX_DP_PER_SECOND.dp.toPx() }
+
+        fun requestAutoScroll(viewportX: Float) {
+            val fromLeft = viewportX
+            val fromRight = viewportWidthPx - viewportX
+            autoScrollVelocity = when {
+                fromLeft < autoScrollMarginPx ->
+                    -autoScrollMaxPx *
+                        ((autoScrollMarginPx - fromLeft) / autoScrollMarginPx).coerceIn(0f, 1f)
+                fromRight < autoScrollMarginPx ->
+                    autoScrollMaxPx *
+                        ((autoScrollMarginPx - fromRight) / autoScrollMarginPx).coerceIn(0f, 1f)
+                else -> 0f
+            }
+        }
+
+        fun stopAutoScroll() {
+            autoScrollVelocity = 0f
+        }
+
+        LaunchedEffect(autoScrollVelocity, maxScroll) {
+            val velocity = autoScrollVelocity
+            if (velocity == 0f) return@LaunchedEffect
+            var previousNanos = withFrameNanos { it }
+            while (true) {
+                val frameNanos = withFrameNanos { it }
+                val deltaSeconds = (frameNanos - previousNanos) / 1_000_000_000f
+                previousNanos = frameNanos
+                scrollX = (scrollX + velocity * deltaSeconds).coerceIn(0f, maxScroll)
+            }
+        }
 
         LaunchedEffect(maxScroll) {
             scrollX = scrollX.coerceIn(0f, maxScroll)
         }
         LaunchedEffect(uiState.scrollRequest) {
             uiState.scrollRequest?.let { request ->
-                val targetX = request.toMs / 1000f * pps
+                val targetX = request.toMs / 1000f * ppsPx
                 scrollX = (targetX - viewportWidthPx / 3f).coerceIn(0f, maxScroll)
             }
         }
 
         val snapWindowMs = with(density) {
-            (EditorUiState.SNAP_DP.dp.toPx() / pps * 1000f).toLong()
+            (EditorUiState.SNAP_DP.dp.toPx() / ppsPx * 1000f).toLong()
         }
         val contentWidthDp = with(density) { contentWidthPx.toDp() }
+        val scrollXProvider = { scrollX }
 
         Box(
             modifier = Modifier
@@ -113,7 +154,7 @@ fun EditorTimeline(
                 }
                 .pointerInput(pps, maxScroll) {
                     detectTapGestures { offset ->
-                        val ms = ((offset.x + scrollX) / pps * 1000f).toLong()
+                        val ms = ((offset.x + scrollX) / ppsPx * 1000f).toLong()
                         onEvent(EditorEvent.Seek(ms, snapWindowMs))
                         onEvent(EditorEvent.SelectClip(null))
                     }
@@ -127,10 +168,12 @@ fun EditorTimeline(
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     TimeRuler(
-                        pixelsPerSecond = pps,
+                        pixelsPerSecondPx = ppsPx,
                         onSeek = { ms -> onEvent(EditorEvent.Seek(ms, snapWindowMs)) },
+                        onAutoScroll = { x -> requestAutoScroll(x) },
+                        onAutoScrollStop = { stopAutoScroll() },
+                        scrollXProvider = scrollXProvider,
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
                     if (uiState.tracks.all { it.blocks.isEmpty() }) {
                         EmptyTimelineHint()
                     } else {
@@ -141,15 +184,20 @@ fun EditorTimeline(
                                 trackIndex = index,
                                 trackCount = uiState.tracks.size,
                                 trackHeightPx = trackHeightPx,
-                                pixelsPerSecond = pps,
+                                pixelsPerSecondPx = ppsPx,
                                 selectedClipId = uiState.selectedClipId,
                                 onEvent = onEvent,
+                                onAutoScroll = { x -> requestAutoScroll(x) },
+                                onAutoScrollStop = { stopAutoScroll() },
+                                scrollXProvider = scrollXProvider,
                             )
-                            Spacer(modifier = Modifier.height(TrackGap))
                         }
                     }
                 }
-                Playhead(playheadMs = uiState.playheadMs, pixelsPerSecond = pps)
+                Playhead(
+                    playheadMs = uiState.playheadMs,
+                    pixelsPerSecondPx = ppsPx,
+                )
             }
         }
     }
@@ -160,7 +208,8 @@ private fun EmptyTimelineHint() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp),
+            .height(TrackHeight)
+            .background(TimelineTokens.rowEven),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -174,41 +223,59 @@ private fun EmptyTimelineHint() {
 
 @Composable
 private fun TimeRuler(
-    pixelsPerSecond: Float,
+    pixelsPerSecondPx: Float,
     onSeek: (Long) -> Unit,
+    onAutoScroll: (Float) -> Unit,
+    onAutoScrollStop: () -> Unit,
+    scrollXProvider: () -> Float,
 ) {
-    val tickColor = OrbiterPalette.Selected
-    val labelColor = OrbiterPalette.AccentMuted
+    val tickColor = TimelineTokens.rulerMarks
+    val labelColor = TimelineTokens.rulerNumbers
+    val labelTextSize = with(LocalDensity.current) { TimelineTokens.rulerLabelSize.toPx() }
+    val labelledTickHeight = with(LocalDensity.current) { 8.dp.toPx() }
+    val shortTickHeight = with(LocalDensity.current) { 4.dp.toPx() }
+    val labelTop = with(LocalDensity.current) { 2.dp.toPx() }
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp)
-            .pointerInput(pixelsPerSecond) {
+            .height(TimelineTokens.timescaleHeight)
+            .pointerInput(pixelsPerSecondPx) {
                 detectTapGestures { offset ->
-                    onSeek((offset.x / pixelsPerSecond * 1000f).toLong())
+                    onSeek((offset.x / pixelsPerSecondPx * 1000f).toLong())
                 }
             }
-            .pointerInput(pixelsPerSecond) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    onSeek((change.position.x / pixelsPerSecond * 1000f).toLong())
-                }
+            .pointerInput(pixelsPerSecondPx) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        onAutoScroll(offset.x - scrollXProvider())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        onSeek((change.position.x / pixelsPerSecondPx * 1000f).toLong())
+                        onAutoScroll(change.position.x - scrollXProvider())
+                    },
+                    onDragEnd = { onAutoScrollStop() },
+                    onDragCancel = { onAutoScrollStop() },
+                )
             },
     ) {
         val paint = android.graphics.Paint().apply {
             isAntiAlias = true
             color = labelColor.toArgb()
-            textSize = 10.dp.toPx()
+            textSize = labelTextSize
         }
-        val lastSecond = (size.width / pixelsPerSecond).toInt() + 1
+        val lastSecond = (size.width / pixelsPerSecondPx).toInt() + 1
         for (second in 0..lastSecond) {
-            val x = second * pixelsPerSecond
+            val x = second * pixelsPerSecondPx
             if (x > size.width) break
             val labelled = second % 5 == 0
             drawLine(
                 color = tickColor,
-                start = Offset(x, if (labelled) size.height - 18f else size.height - 9f),
+                start = Offset(
+                    x,
+                    if (labelled) size.height - labelledTickHeight else size.height - shortTickHeight,
+                ),
                 end = Offset(x, size.height),
                 strokeWidth = if (labelled) 2f else 1f,
             )
@@ -219,7 +286,7 @@ private fun TimeRuler(
                 drawContext.canvas.nativeCanvas.drawText(
                     label,
                     x + 4f,
-                    size.height - 20f,
+                    labelTop + labelTextSize,
                     paint,
                 )
             }
@@ -233,16 +300,20 @@ private fun TrackRow(
     trackIndex: Int,
     trackCount: Int,
     trackHeightPx: Float,
-    pixelsPerSecond: Float,
+    pixelsPerSecondPx: Float,
     selectedClipId: String?,
     onEvent: (EditorEvent) -> Unit,
+    onAutoScroll: (Float) -> Unit,
+    onAutoScrollStop: () -> Unit,
+    scrollXProvider: () -> Float,
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(TrackHeight)
-            .background(OrbiterPalette.Surface.copy(alpha = 0.35f)),
-        contentAlignment = Alignment.CenterStart,
+            .background(
+                if (trackIndex % 2 == 0) TimelineTokens.rowEven else TimelineTokens.rowOdd,
+            ),
     ) {
         track.blocks.forEach { block ->
             TimelineClipBlock(
@@ -250,7 +321,7 @@ private fun TrackRow(
                 trackIndex = trackIndex,
                 trackCount = trackCount,
                 trackHeightPx = trackHeightPx,
-                pixelsPerSecond = pixelsPerSecond,
+                pixelsPerSecondPx = pixelsPerSecondPx,
                 selected = block.id == selectedClipId,
                 onSelect = { onEvent(EditorEvent.SelectClip(block.id)) },
                 onTrim = { startMs, trimStartMs, trimEndMs ->
@@ -259,6 +330,9 @@ private fun TrackRow(
                 onMove = { newStartMs, newTrackIndex ->
                     onEvent(EditorEvent.MoveClip(block.id, newStartMs, newTrackIndex))
                 },
+                onAutoScroll = onAutoScroll,
+                onAutoScrollStop = onAutoScrollStop,
+                scrollXProvider = scrollXProvider,
             )
         }
     }
@@ -270,16 +344,19 @@ private fun TimelineClipBlock(
     trackIndex: Int,
     trackCount: Int,
     trackHeightPx: Float,
-    pixelsPerSecond: Float,
+    pixelsPerSecondPx: Float,
     selected: Boolean,
     onSelect: () -> Unit,
     onTrim: (startMs: Long, trimStartMs: Long, trimEndMs: Long) -> Unit,
     onMove: (newStartMs: Long, newTrackIndex: Int) -> Unit,
+    onAutoScroll: (Float) -> Unit,
+    onAutoScrollStop: () -> Unit,
+    scrollXProvider: () -> Float,
 ) {
     val density = LocalDensity.current
     val minWidthPx = with(density) { 24.dp.toPx() }
-    val baseStartPx = block.startMs / 1000f * pixelsPerSecond
-    val baseWidthPx = (block.durationMs / 1000f * pixelsPerSecond).coerceAtLeast(minWidthPx)
+    val baseStartPx = block.startMs / 1000f * pixelsPerSecondPx
+    val baseWidthPx = (block.durationMs / 1000f * pixelsPerSecondPx).coerceAtLeast(minWidthPx)
     val safeSpeed = block.speed.coerceAtLeast(0.01f)
 
     // Trim and move offsets are frame-local interaction state: they only exist while a
@@ -291,7 +368,7 @@ private fun TimelineClipBlock(
 
     fun leftClamped(raw: Float): Float {
         val maxShrink = (baseWidthPx - minWidthPx).coerceAtLeast(0f)
-        val availableSourcePx = block.trimStartMs / 1000f / safeSpeed * pixelsPerSecond
+        val availableSourcePx = block.trimStartMs / 1000f / safeSpeed * pixelsPerSecondPx
         val maxExtend = minOf(availableSourcePx, baseStartPx).coerceAtLeast(0f)
         return raw.coerceIn(-maxExtend, maxShrink)
     }
@@ -300,7 +377,7 @@ private fun TimelineClipBlock(
         val maxShrink = (baseWidthPx - minWidthPx).coerceAtLeast(0f)
         val availableSourceMs =
             (block.sourceDurationMs - block.trimEndMs).coerceAtLeast(0L)
-        val maxExtend = availableSourceMs / 1000f / safeSpeed * pixelsPerSecond
+        val maxExtend = availableSourceMs / 1000f / safeSpeed * pixelsPerSecondPx
         return raw.coerceIn(-maxShrink, maxExtend)
     }
 
@@ -318,17 +395,9 @@ private fun TimelineClipBlock(
     }
     val visualOffsetY = if (isMoving) moveOffset.y else 0f
 
-    val fillColor = when (block.style) {
-        TimelineStyle.VIDEO -> OrbiterPalette.Elevated
-        TimelineStyle.AUDIO -> Color(0xFF6843D3)
-        TimelineStyle.TEXT -> Color(0xFF2E2C3C)
-    }
+    val fillColor = block.style.fillColor()
     val borderColor = if (selected || isMoving) OrbiterPalette.Accent else Color.Transparent
-    val borderWidth = when {
-        isMoving -> 3.dp
-        selected -> 2.dp
-        else -> 0.dp
-    }
+    val borderWidth = if (selected || isMoving) 2.dp else 0.dp
 
     Box(
         modifier = Modifier
@@ -337,18 +406,17 @@ private fun TimelineClipBlock(
                 y = with(density) { visualOffsetY.toDp() },
             )
             .width(with(density) { visualWidthPx.toDp() })
-            .height(56.dp)
+            .height(TimelineTokens.layerRowHeight)
             .graphicsLayer {
                 val lift = if (isMoving) 1.15f else 1f
                 scaleX = lift
                 scaleY = lift
             }
             .clip(ClipShape)
-            .background(fillColor)
-            .border(borderWidth, borderColor, ClipShape),
+            .background(fillColor),
     ) {
         // Gesture surface sits behind the content so trim handles keep priority at the
-        // clip edges. A tap selects; a drag waits for the standard 8dp touch slop.
+        // clip edges. A tap selects; a drag waits for the standard touch slop.
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -361,7 +429,7 @@ private fun TimelineClipBlock(
                     trackIndex,
                     trackCount,
                     trackHeightPx,
-                    pixelsPerSecond,
+                    pixelsPerSecondPx,
                 ) {
                     if (block.editable) {
                         detectDragGestures(
@@ -372,11 +440,13 @@ private fun TimelineClipBlock(
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 moveOffset += dragAmount
+                                val contentX = baseStartPx + moveOffset.x + change.position.x
+                                onAutoScroll(contentX - scrollXProvider())
                             },
                             onDragEnd = {
                                 if (isMoving) {
                                     val deltaMs =
-                                        (moveOffset.x / pixelsPerSecond * 1000f).toLong()
+                                        (moveOffset.x / pixelsPerSecondPx * 1000f).toLong()
                                     val newStart = (block.startMs + deltaMs)
                                         .coerceAtLeast(0L)
                                     val rowDelta =
@@ -387,40 +457,52 @@ private fun TimelineClipBlock(
                                 }
                                 isMoving = false
                                 moveOffset = Offset.Zero
+                                onAutoScrollStop()
                             },
                             onDragCancel = {
                                 isMoving = false
                                 moveOffset = Offset.Zero
+                                onAutoScrollStop()
                             },
                         )
                     }
                 },
         )
 
-        if (block.style == TimelineStyle.VIDEO && !selected) {
-            Box(
+        // Clip content is inset from the block edge.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(TimelineTokens.itemPadding),
+        ) {
+            Text(
+                text = block.title,
+                color = OrbiterPalette.OnSurface,
+                fontSize = TimelineTokens.layerTextSize,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(OrbiterPalette.Accent),
+                    .align(Alignment.CenterStart)
+                    .padding(start = 4.dp, end = 22.dp),
             )
         }
-        Text(
-            text = block.title,
-            color = OrbiterPalette.OnSurface,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 10.dp, end = 14.dp),
-        )
+
+        // The selection border sits inside the border inset, not on the clip edge.
+        if (selected || isMoving) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(TimelineTokens.clipBorderInset)
+                    .border(borderWidth, borderColor, ClipShape),
+            )
+        }
 
         if (selected && block.editable) {
             TrimHandle(
                 modifier = Modifier.align(Alignment.CenterStart),
                 gestureKey = "${block.id}-${block.startMs}-${block.trimStartMs}",
+                isStart = true,
                 onDragStart = {
                     activeEdge = TrimEdge.START
                     dragX = 0f
@@ -428,7 +510,7 @@ private fun TimelineClipBlock(
                 onDrag = { amount -> dragX += amount },
                 onDragEnd = {
                     val clamped = leftClamped(dragX)
-                    val deltaTimeline = (clamped / pixelsPerSecond * 1000f).toLong()
+                    val deltaTimeline = (clamped / pixelsPerSecondPx * 1000f).toLong()
                     if (deltaTimeline != 0L) {
                         val newStart = (block.startMs + deltaTimeline).coerceAtLeast(0L)
                         val newTrimStart = (
@@ -444,6 +526,7 @@ private fun TimelineClipBlock(
             TrimHandle(
                 modifier = Modifier.align(Alignment.CenterEnd),
                 gestureKey = "${block.id}-${block.trimStartMs}-${block.trimEndMs}",
+                isStart = false,
                 onDragStart = {
                     activeEdge = TrimEdge.END
                     dragX = 0f
@@ -451,7 +534,7 @@ private fun TimelineClipBlock(
                 onDrag = { amount -> dragX += amount },
                 onDragEnd = {
                     val clamped = rightClamped(dragX)
-                    val deltaTimeline = (clamped / pixelsPerSecond * 1000f).toLong()
+                    val deltaTimeline = (clamped / pixelsPerSecondPx * 1000f).toLong()
                     if (deltaTimeline != 0L) {
                         val upperBound = maxOf(block.sourceDurationMs, block.trimEndMs)
                         val newTrimEnd = (
@@ -472,15 +555,15 @@ private fun TimelineClipBlock(
 private fun TrimHandle(
     modifier: Modifier,
     gestureKey: Any,
+    isStart: Boolean,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
 ) {
     Box(
         modifier = modifier
-            .width(12.dp)
+            .width(20.dp)
             .fillMaxHeight()
-            .background(OrbiterPalette.Accent)
             .pointerInput(gestureKey) {
                 detectHorizontalDragGestures(
                     onDragStart = { onDragStart() },
@@ -492,32 +575,83 @@ private fun TrimHandle(
                     onDragCancel = { onDragEnd() },
                 )
             },
-    )
+        contentAlignment = if (isStart) Alignment.CenterStart else Alignment.CenterEnd,
+    ) {
+        Row(
+            modifier = Modifier
+                .width(TimelineTokens.trimHandleWidth)
+                .fillMaxHeight(),
+        ) {
+            val lighter = Color.White.copy(alpha = 0.4f)
+            if (isStart) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(lighter),
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(OrbiterPalette.Accent),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(OrbiterPalette.Accent),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(lighter),
+                )
+            }
+        }
+    }
 }
 
 @Composable
 private fun Playhead(
     playheadMs: Long,
-    pixelsPerSecond: Float,
+    pixelsPerSecondPx: Float,
 ) {
     val density = LocalDensity.current
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val x = playheadMs / 1000f * pixelsPerSecond
+        val x = playheadMs / 1000f * pixelsPerSecondPx
         if (x < -20f) return@Canvas
+        val headHeight = with(density) { TimelineTokens.playheadContainer.toPx() }
+        val headHalfWidth = with(density) { 6.dp.toPx() }
         drawLine(
             color = OrbiterPalette.Accent,
-            start = Offset(x, 10f),
+            start = Offset(x, headHeight),
             end = Offset(x, size.height),
             strokeWidth = with(density) { 2.dp.toPx() },
         )
         val head = Path().apply {
-            moveTo(x - 6f, 0f)
-            lineTo(x + 6f, 0f)
-            lineTo(x, 10f)
+            moveTo(x - headHalfWidth, 0f)
+            lineTo(x + headHalfWidth, 0f)
+            lineTo(x, headHeight)
             close()
         }
         drawPath(head, OrbiterPalette.Accent)
     }
+}
+
+private fun TimelineStyle.fillColor(): Color = when (this) {
+    TimelineStyle.VIDEO -> TimelineTokens.videoClip
+    TimelineStyle.AUDIO, TimelineStyle.AUDIO_MUSIC -> TimelineTokens.audioMusic
+    TimelineStyle.AUDIO_VOICE -> TimelineTokens.audioVoice
+    TimelineStyle.AUDIO_OTHER -> TimelineTokens.audioOther
+    TimelineStyle.TEXT -> TimelineTokens.textLayer
+    TimelineStyle.STICKER -> TimelineTokens.stickerLayer
+    TimelineStyle.HANDWRITING -> TimelineTokens.handwritingLayer
+    TimelineStyle.IMAGE -> TimelineTokens.videoClip
+    TimelineStyle.EFFECT -> TimelineTokens.effectLayer
+    TimelineStyle.GROUP -> TimelineTokens.groupLayer
 }
 
 private enum class TrimEdge {

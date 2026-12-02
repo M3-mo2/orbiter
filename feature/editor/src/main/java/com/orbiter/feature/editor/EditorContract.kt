@@ -2,12 +2,22 @@ package com.orbiter.feature.editor
 
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Layer
+import com.orbiter.core.model.LayerKind
+import com.orbiter.core.ui.timeline.TimelineTokens
 
 /** The visual family of a block on the timeline. */
 enum class TimelineStyle {
     VIDEO,
     AUDIO,
+    AUDIO_MUSIC,
+    AUDIO_VOICE,
+    AUDIO_OTHER,
     TEXT,
+    STICKER,
+    HANDWRITING,
+    IMAGE,
+    EFFECT,
+    GROUP,
 }
 
 /** A clip or layer rendered as a block in one timeline track. */
@@ -53,7 +63,10 @@ data class EditorUiState(
     companion object {
         const val MIN_PIXELS_PER_SECOND = 20f
         const val MAX_PIXELS_PER_SECOND = 400f
-        const val DEFAULT_PIXELS_PER_SECOND = 80f
+
+        /** timeline3_pixelsPerSecond, the default zoom. */
+        val DEFAULT_PIXELS_PER_SECOND = TimelineTokens.pixelsPerSecond.value
+
         const val MIN_TIMELINE_DURATION_MS = 5_000L
         const val SNAP_DP = 8f
     }
@@ -110,10 +123,10 @@ internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrac
                 key = "audio-$trackIndex",
                 style = TimelineStyle.AUDIO,
                 blocks = clips.sortedBy { it.startMs }
-                    .map { it.toTimelineBlock(TimelineStyle.AUDIO) },
+                    .map { it.toTimelineBlock(it.audioStyle()) },
             )
         }
-    val text = layers
+    val overlayLayers = layers
         .filter { it.endMs > it.startMs }
         .sortedBy { it.startMs }
         .map { layer ->
@@ -125,8 +138,8 @@ internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrac
                 trimEndMs = layer.endMs.coerceAtLeast(0L),
                 sourceDurationMs = layer.endMs.coerceAtLeast(layer.startMs),
                 speed = 1f,
-                title = "Text",
-                style = TimelineStyle.TEXT,
+                title = layer.kind.label(),
+                style = layer.kind.timelineStyle(),
                 editable = false,
             )
         }
@@ -134,9 +147,39 @@ internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrac
     return buildList {
         add(TimelineTrack(key = "video", style = TimelineStyle.VIDEO, blocks = video))
         addAll(audioTracks)
-        if (text.isNotEmpty()) {
-            add(TimelineTrack(key = "text", style = TimelineStyle.TEXT, blocks = text))
+        if (overlayLayers.isNotEmpty()) {
+            add(
+                TimelineTrack(
+                    key = "layer",
+                    style = TimelineStyle.TEXT,
+                    blocks = overlayLayers,
+                ),
+            )
         }
+    }
+}
+
+private fun LayerKind.timelineStyle(): TimelineStyle = when (this) {
+    LayerKind.TEXT -> TimelineStyle.TEXT
+    LayerKind.STICKER -> TimelineStyle.STICKER
+    LayerKind.HANDWRITING -> TimelineStyle.HANDWRITING
+    LayerKind.IMAGE -> TimelineStyle.IMAGE
+}
+
+private fun LayerKind.label(): String = when (this) {
+    LayerKind.TEXT -> "Text"
+    LayerKind.STICKER -> "Sticker"
+    LayerKind.HANDWRITING -> "Handwriting"
+    LayerKind.IMAGE -> "Image"
+}
+
+private fun Clip.audioStyle(): TimelineStyle {
+    val source = sourceUri.lowercase()
+    return when {
+        source.contains("voice") || source.contains("record") || source.contains("/rec") ->
+            TimelineStyle.AUDIO_VOICE
+        source.contains("music") || source.contains("audio") -> TimelineStyle.AUDIO_MUSIC
+        else -> TimelineStyle.AUDIO_OTHER
     }
 }
 
