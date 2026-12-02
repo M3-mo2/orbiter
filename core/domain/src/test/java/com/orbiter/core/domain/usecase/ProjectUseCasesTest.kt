@@ -89,6 +89,39 @@ class ProjectUseCasesTest {
         assertEquals(2, repository.getProject(project.id)?.clipCount)
     }
 
+    @Test
+    fun `split clip uses source offsets when the clip is sped up`() = runTest {
+        val repository = FakeProjectRepository()
+        val project = CreateProject(repository, idProvider = { "project-1" }, clock = { 100L })("Project 1")
+        val original = Clip(
+            id = "clip-1",
+            projectId = project.id,
+            trackIndex = 0,
+            startMs = 0L,
+            durationMs = 10_000L,
+            sourceUri = "content://video/1",
+            trimStartMs = 0L,
+            trimEndMs = 10_000L,
+            speed = 2f,
+            volumePercent = 100,
+        )
+        repository.insertClip(original)
+        repository.updateProject(project.copy(clipCount = 1))
+        val split = SplitClip(repository, idProvider = { "clip-2" }, clock = { 400L })
+
+        val halves = split(original.id, atMs = 2_000L)
+
+        assertEquals(2, halves.size)
+        assertEquals(4_000L, halves[0].durationMs)
+        assertEquals(6_000L, halves[1].durationMs)
+        assertEquals(0L, halves[0].trimStartMs)
+        assertEquals(4_000L, halves[0].trimEndMs)
+        assertEquals(4_000L, halves[1].trimStartMs)
+        assertEquals(10_000L, halves[1].trimEndMs)
+        assertEquals(2_000L, halves[0].timelineDurationMs)
+        assertEquals(3_000L, halves[1].timelineDurationMs)
+    }
+
     private fun clip(id: String, projectId: String, trackIndex: Int) = Clip(
         id = id,
         projectId = projectId,

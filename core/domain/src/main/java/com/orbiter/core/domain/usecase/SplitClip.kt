@@ -15,7 +15,6 @@ class SplitClip(
         if (atMs <= clip.startMs || atMs >= timelineEnd) return listOf(clip)
 
         val leftTimelineMs = atMs - clip.startMs
-        val rightTimelineMs = timelineEnd - atMs
         val safeSpeed = clip.speed.coerceAtLeast(Clip.MIN_SPEED)
         val sourceLengthMs = if (clip.trimEndMs > clip.trimStartMs) {
             clip.trimEndMs - clip.trimStartMs
@@ -27,13 +26,13 @@ class SplitClip(
         val splitTrimMs = clip.trimStartMs + splitOffsetMs
 
         val left = clip.copy(
-            durationMs = leftTimelineMs,
+            durationMs = splitOffsetMs,
             trimEndMs = splitTrimMs,
         )
         val right = clip.copy(
             id = idProvider(),
             startMs = atMs,
-            durationMs = rightTimelineMs,
+            durationMs = sourceLengthMs - splitOffsetMs,
             trimStartMs = splitTrimMs,
         )
 
