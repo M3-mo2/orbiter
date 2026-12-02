@@ -1,0 +1,41 @@
+package com.orbiter.core.data.di
+
+import android.content.Context
+import androidx.room.Room
+import com.orbiter.core.data.db.OrbiterDatabase
+import com.orbiter.core.data.db.dao.AudioSettingsDao
+import com.orbiter.core.data.db.dao.ClipDao
+import com.orbiter.core.data.db.dao.EffectDao
+import com.orbiter.core.data.db.dao.LayerDao
+import com.orbiter.core.data.db.dao.ProjectDao
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): OrbiterDatabase =
+        Room.databaseBuilder(context, OrbiterDatabase::class.java, OrbiterDatabase.NAME).build()
+
+    @Provides
+    fun provideProjectDao(database: OrbiterDatabase): ProjectDao = database.projectDao()
+
+    @Provides
+    fun provideClipDao(database: OrbiterDatabase): ClipDao = database.clipDao()
+
+    @Provides
+    fun provideLayerDao(database: OrbiterDatabase): LayerDao = database.layerDao()
+
+    @Provides
+    fun provideAudioSettingsDao(database: OrbiterDatabase): AudioSettingsDao =
+        database.audioSettingsDao()
+
+    @Provides
+    fun provideEffectDao(database: OrbiterDatabase): EffectDao = database.effectDao()
+}

@@ -1,0 +1,166 @@
+package com.orbiter.core.data.repository
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.orbiter.core.data.db.OrbiterDatabase
+import com.orbiter.core.model.AspectRatio
+import com.orbiter.core.model.Clip
+import com.orbiter.core.model.Layer
+import com.orbiter.core.model.LayerKind
+import com.orbiter.core.model.LayerTransform
+import com.orbiter.core.model.Project
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ProjectRepositoryImplTest {
+    private lateinit var database: OrbiterDatabase
+    private lateinit var repository: ProjectRepositoryImpl
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, OrbiterDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repository = ProjectRepositoryImpl(
+            projectDao = database.projectDao(),
+            clipDao = database.clipDao(),
+            layerDao = database.layerDao(),
+        )
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun `project graph round trips through room`() = runBlocking {
+        val project = project(id = "p1", name = "Weekend cut", updatedAt = 100L)
+        val clip = clip(id = "c1", projectId = project.id)
+        val layer = layer(id = "l1", clipId = clip.id)
+
+        repository.insertProject(project)
+        repository.insertClip(clip)
+        repository.insertLayer(layer)
+
+        assertEquals(project, repository.getProject(project.id))
+
+        val graph = repository.getProjectGraph(project.id)
+
+        assertNotNull(graph)
+        assertEquals(project, graph?.project)
+        assertEquals(listOf(clip), graph?.clips)
+        assertEquals(listOf(layer), graph?.layers)
+
+        val observed = repository.observeProjectGraph(project.id).first()
+        assertEquals(project, observed?.project)
+        assertEquals(listOf(clip), observed?.clips)
+        assertEquals(listOf(layer), observed?.layers)
+    }
+
+    @Test
+    fun `projects are observed newest first`() = runBlocking {
+        val older = project(id = "old", name = "Older", updatedAt = 100L)
+        val newer = project(id = "new", name = "Newer", updatedAt = 300L)
+
+        repository.insertProject(older)
+        repository.insertProject(newer)
+
+        assertEquals(listOf(newer, older), repository.observeProjects().first())
+
+        repository.updateProject(older.copy(updatedAt = 400L))
+
+        assertEquals(
+            listOf(older.copy(updatedAt = 400L), newer),
+            repository.observeProjects().first(),
+        )
+    }
+
+    @Test
+    fun `updates persist for clips and layers`() = runBlocking {
+        val project = project(id = "p1", name = "Project", updatedAt = 100L)
+        val clip = clip(id = "c1", projectId = project.id)
+        val layer = layer(id = "l1", clipId = clip.id)
+        repository.insertProject(project)
+        repository.insertClip(clip)
+        repository.insertLayer(layer)
+
+        val movedClip = clip.copy(startMs = 2_500L, volumePercent = 70)
+        val movedLayer = layer.copy(
+            transform = layer.transform.copy(x = 0.4f, scale = 1.5f),
+            zIndex = 4,
+        )
+
+        repository.updateClip(movedClip)
+        repository.updateLayer(movedLayer)
+
+        assertEquals(movedClip, repository.getClip(clip.id))
+        val graph = repository.getProjectGraph(project.id)
+        assertEquals(listOf(movedClip), graph?.clips)
+        assertEquals(listOf(movedLayer), graph?.layers)
+    }
+
+    @Test
+    fun `deleting a project cascades to clips and layers`() = runBlocking {
+        val project = project(id = "p1", name = "Project", updatedAt = 100L)
+        val clip = clip(id = "c1", projectId = project.id)
+        val layer = layer(id = "l1", clipId = clip.id)
+        repository.insertProject(project)
+        repository.insertClip(clip)
+        repository.insertLayer(layer)
+
+        repository.deleteProject(project.id)
+
+        assertNull(repository.getProject(project.id))
+        assertNull(repository.getProjectGraph(project.id))
+        assertTrue(repository.getClips(project.id).isEmpty())
+        assertTrue(repository.getLayers(project.id).isEmpty())
+    }
+
+    private fun project(id: String, name: String, updatedAt: Long) = Project(
+        id = id,
+        name = name,
+        createdAt = 50L,
+        updatedAt = updatedAt,
+        durationMs = 9_000L,
+        aspectRatio = AspectRatio.RATIO_16_9,
+        clipCount = 1,
+    )
+
+    private fun clip(id: String, projectId: String) = Clip(
+        id = id,
+        projectId = projectId,
+        trackIndex = 0,
+        startMs = 1_000L,
+        durationMs = 3_000L,
+        sourceUri = "content://video/$id",
+        trimStartMs = 500L,
+        trimEndMs = 3_500L,
+        speed = 1f,
+        volumePercent = 100,
+    )
+
+    private fun layer(id: String, clipId: String) = Layer(
+        id = id,
+        clipId = clipId,
+        kind = LayerKind.TEXT,
+        transform = LayerTransform(x = 0.25f, y = 0.5f),
+        zIndex = 2,
+        startMs = 0L,
+        endMs = 3_000L,
+    )
+}

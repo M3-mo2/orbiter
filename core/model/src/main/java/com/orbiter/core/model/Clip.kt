@@ -1,0 +1,29 @@
+package com.orbiter.core.model
+
+data class Clip(
+    val id: String,
+    val projectId: String,
+    val trackIndex: Int,
+    val startMs: Long,
+    val durationMs: Long,
+    val sourceUri: String,
+    val trimStartMs: Long,
+    val trimEndMs: Long,
+    val speed: Float,
+    val volumePercent: Int,
+) {
+    val timelineDurationMs: Long
+        get() {
+            val safeSpeed = speed.coerceAtLeast(MIN_SPEED)
+            val trimmedSourceMs = if (trimEndMs > trimStartMs) {
+                trimEndMs - trimStartMs
+            } else {
+                durationMs
+            }
+            return (trimmedSourceMs / safeSpeed).toLong().coerceAtLeast(0L)
+        }
+
+    companion object {
+        const val MIN_SPEED = 0.01f
+    }
+}

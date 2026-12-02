@@ -1,0 +1,130 @@
+package com.orbiter.core.data.mapper
+
+import com.orbiter.core.data.db.entity.AudioSettingsEntity
+import com.orbiter.core.data.db.entity.ClipEntity
+import com.orbiter.core.data.db.entity.EffectEntity
+import com.orbiter.core.data.db.entity.LayerEntity
+import com.orbiter.core.data.db.entity.ProjectEntity
+import com.orbiter.core.model.AspectRatio
+import com.orbiter.core.model.AudioSettings
+import com.orbiter.core.model.Clip
+import com.orbiter.core.model.EffectSpec
+import com.orbiter.core.model.EffectType
+import com.orbiter.core.model.Layer
+import com.orbiter.core.model.LayerKind
+import com.orbiter.core.model.LayerTransform
+import com.orbiter.core.model.Project
+
+fun ProjectEntity.toModel(): Project = Project(
+    id = id,
+    name = name,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    durationMs = durationMs,
+    aspectRatio = aspectRatio.toAspectRatio(),
+    clipCount = clipCount,
+)
+
+fun Project.toEntity(): ProjectEntity = ProjectEntity(
+    id = id,
+    name = name,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    durationMs = durationMs,
+    aspectRatio = aspectRatio.name,
+    clipCount = clipCount,
+)
+
+fun ClipEntity.toModel(): Clip = Clip(
+    id = id,
+    projectId = projectId,
+    trackIndex = trackIndex,
+    startMs = startMs,
+    durationMs = durationMs,
+    sourceUri = sourceUri,
+    trimStartMs = trimStartMs,
+    trimEndMs = trimEndMs,
+    speed = speed,
+    volumePercent = volumePercent,
+)
+
+fun Clip.toEntity(): ClipEntity = ClipEntity(
+    id = id,
+    projectId = projectId,
+    trackIndex = trackIndex,
+    startMs = startMs,
+    durationMs = durationMs,
+    sourceUri = sourceUri,
+    trimStartMs = trimStartMs,
+    trimEndMs = trimEndMs,
+    speed = speed,
+    volumePercent = volumePercent,
+)
+
+fun LayerEntity.toModel(): Layer = Layer(
+    id = id,
+    clipId = clipId,
+    kind = kind.toLayerKind(),
+    transform = LayerTransform(
+        x = x,
+        y = y,
+        scale = scale,
+        rotation = rotation,
+    ),
+    zIndex = zIndex,
+    startMs = startMs,
+    endMs = endMs,
+)
+
+fun Layer.toEntity(): LayerEntity = LayerEntity(
+    id = id,
+    clipId = clipId,
+    kind = kind.name,
+    x = transform.x,
+    y = transform.y,
+    scale = transform.scale,
+    rotation = transform.rotation,
+    zIndex = zIndex,
+    startMs = startMs,
+    endMs = endMs,
+)
+
+fun AudioSettingsEntity.toModel(): AudioSettings = AudioSettings(
+    volume = volume,
+    fadeInMs = fadeInMs,
+    fadeOutMs = fadeOutMs,
+    pitchSemitones = pitchSemitones,
+    eqPreset = eqPreset,
+    reverbPreset = reverbPreset,
+)
+
+fun AudioSettings.toEntity(projectId: String): AudioSettingsEntity = AudioSettingsEntity(
+    projectId = projectId,
+    volume = volume,
+    fadeInMs = fadeInMs,
+    fadeOutMs = fadeOutMs,
+    pitchSemitones = pitchSemitones,
+    eqPreset = eqPreset,
+    reverbPreset = reverbPreset,
+)
+
+fun EffectEntity.toModel(): EffectSpec = EffectSpec(
+    type = type.toEffectType(),
+    intensity = intensity,
+)
+
+fun EffectSpec.toEntity(id: String, clipId: String): EffectEntity = EffectEntity(
+    id = id,
+    clipId = clipId,
+    type = type.name,
+    intensity = intensity,
+)
+
+private fun String.toAspectRatio(): AspectRatio =
+    AspectRatio.entries.firstOrNull { it.name == this } ?: AspectRatio.RATIO_16_9
+
+private fun String.toLayerKind(): LayerKind =
+    LayerKind.entries.firstOrNull { it.name == this } ?: LayerKind.TEXT
+
+private fun String.toEffectType(): EffectType =
+    EffectType.entries.firstOrNull { it.name == this } ?: EffectType.BLUR_BOX
