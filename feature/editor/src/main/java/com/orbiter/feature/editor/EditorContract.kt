@@ -54,6 +54,14 @@ data class TimelineBlock(
     val layerFontSizeSp: Float = 32f,
     val layerStickerShape: String? = null,
     val layerContentUri: String? = null,
+    val rotationQuarterTurns: Int = 0,
+    val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false,
+    val brightness: Int = 0,
+    val contrast: Int = 0,
+    val saturation: Int = 0,
+    val colorTint: String? = null,
+    val isReversed: Boolean = false,
 )
 
 data class TimelineTrack(
@@ -153,15 +161,47 @@ enum class MediaCategory(val label: String) {
 }
 
 /**
- * The clip actions that live inside the options panel. They are not primary tools;
- * they apply to whatever clip is selected.
+ * The eleven rows the reference puts in a selected clip's options panel, in its order.
+ *
+ * [referenceString] is the reference resource that carries the label, not a resource we
+ * ship: ORBITER writes its own copy. A non-null [disabledReason] means the row is shown
+ * (the reference offers it) but says why it cannot act yet rather than doing nothing.
  */
-enum class ClipOption(val label: String) {
-    EFFECT("Effect"),
-    TRANSITION("Transition"),
-    SPEED("Speed"),
-    CROP("Crop"),
-    MIX("Mix"),
+enum class ClipOption(
+    val label: String,
+    val referenceString: String,
+    val disabledReason: String? = null,
+) {
+    TRIM_SPLIT("Trim / Split", "help_option_trim_split"),
+    SPEED("Speed", "help_option_speed_control"),
+    VOLUME("Volume", "help_option_volume"),
+    CROP("Crop", "help_option_cropping"),
+    ROTATE("Rotate / Mirroring", "help_option_rotate"),
+    COLOR("Color", "help_option_color"),
+    FILTER("Filter", "help_option_colortint"),
+    OPACITY(
+        "Opacity",
+        "blending_opacity",
+        "Opacity is not ready: the preview cannot composite clip alpha yet.",
+    ),
+    FADE(
+        "Fade",
+        "expression_fade",
+        "Fade is not ready here: the audio sheet owns clip fades for now.",
+    ),
+    LAYER(
+        "Layer",
+        "default_menu_layer",
+        "Layer ordering is not ready: the overlay compositor cannot reorder layers yet.",
+    ),
+    ANIMATION(
+        "Animation",
+        "help_other_animation",
+        "Animation is not ready: no motion preset has a working playback path yet.",
+    ),
+    ;
+
+    val isEnabled: Boolean get() = disabledReason == null
 }
 
 sealed interface EditorEvent {
@@ -233,6 +273,20 @@ sealed interface EditorEvent {
     data class SetClipFadeOut(val clipId: String, val fadeOutMs: Long) : EditorEvent
     data class SetClipMuted(val clipId: String, val isMuted: Boolean) : EditorEvent
     data class ApplyTransition(val clipId: String, val transition: TransitionType?) : EditorEvent
+
+    /** Null means the Free crop chip: no fixed output ratio. */
+    data class SetAspectRatio(val aspectRatio: AspectRatio?) : EditorEvent
+    data class RotateClip(val clipId: String, val quarterTurnsDelta: Int) : EditorEvent
+    data class FlipClip(val clipId: String, val horizontal: Boolean) : EditorEvent
+    data class SetClipColor(
+        val clipId: String,
+        val brightness: Int,
+        val contrast: Int,
+        val saturation: Int,
+    ) : EditorEvent
+    data class SetClipTint(val clipId: String, val tint: String?) : EditorEvent
+    data class SetClipReversed(val clipId: String, val isReversed: Boolean) : EditorEvent
+
     data class Zoom(val pixelsPerSecond: Float) : EditorEvent
     data class ToolPressed(val tool: EditorTool) : EditorEvent
 }
@@ -310,7 +364,7 @@ private fun Clip.audioStyle(): TimelineStyle {
     }
 }
 
-private fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = TimelineBlock(
+internal fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = TimelineBlock(
     id = id,
     startMs = startMs.coerceAtLeast(0L),
     durationMs = timelineDurationMs.coerceAtLeast(0L),

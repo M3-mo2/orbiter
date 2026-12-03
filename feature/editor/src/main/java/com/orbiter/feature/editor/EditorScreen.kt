@@ -253,8 +253,9 @@ fun EditorScreen(
             .flatMap { it.blocks.asSequence() }
             .firstOrNull { it.id == uiState.selectedClipId }
     }
-    val panelVisible = selectedBlock != null ||
-        (activeTool != null && activeTool != EditorTool.MEDIA_BROWSER)
+    // The reference always has an options panel: a selected clip fills it with clip rows,
+    // and with nothing selected it falls back to the project-level rows.
+    val panelVisible = activeTool != EditorTool.MEDIA_BROWSER
     val closePanel = {
         activeTool = null
         onEvent(EditorEvent.SelectClip(null))
@@ -491,6 +492,8 @@ internal fun EditorPortrait(
                             .fillMaxWidth()
                             .height(TimelineTokens.optionHeightPortrait),
                         placement = PanelPlacement.BELOW,
+                        aspectRatio = uiState.aspectRatio,
+                        playheadMs = uiState.playheadMs,
                     )
                 }
             }
@@ -583,6 +586,8 @@ internal fun EditorLandscape(
                             .width(optionsWidth)
                             .fillMaxHeight(),
                         placement = PanelPlacement.RIGHT,
+                        aspectRatio = uiState.aspectRatio,
+                        playheadMs = uiState.playheadMs,
                     )
                 }
             }
@@ -970,7 +975,7 @@ private fun PreviewSurface(
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                val ratio = 16f / 9f
+                val ratio = uiState.aspectRatio.value.coerceAtLeast(0.01f)
                 val width = when {
                     maxHeight.value <= 0f -> maxWidth
                     maxWidth.value / maxHeight.value > ratio -> maxHeight * ratio
@@ -981,7 +986,8 @@ private fun PreviewSurface(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .width(width)
-                        .height(height),
+                        .height(height)
+                        .testTag("editor.previewFrame"),
                 ) {
                     AndroidView(
                         factory = { ctx ->

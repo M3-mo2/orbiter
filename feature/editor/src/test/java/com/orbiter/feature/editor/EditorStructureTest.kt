@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.util.UnstableApi
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,45 +83,48 @@ class EditorStructureTest {
     }
 
     @Test
-    fun `a selected clip shows Effect Transition Speed Crop and Mix in the options panel`() {
+    fun `a selected clip shows the eleven reference option rows in order`() {
         render(selectedClipState())
 
         assertEquals(
-            listOf("Effect", "Transition", "Speed", "Crop", "Mix"),
+            listOf(
+                "Trim / Split",
+                "Speed",
+                "Volume",
+                "Crop",
+                "Rotate / Mirroring",
+                "Color",
+                "Filter",
+                "Opacity",
+                "Fade",
+                "Layer",
+                "Animation",
+            ),
             ClipOption.entries.map { it.label },
         )
         assertEquals(
-            5,
+            11,
             composeRule.onAllNodesWithTag("editor.clipOption").fetchSemanticsNodes().size,
         )
+        // "Layer" names both a tool in the strip and a row in this panel, exactly as it does in
+        // the reference, so the assertion has to say which one it means.
         ClipOption.entries.forEach { option ->
-            composeRule.onNodeWithText(option.label).assertExists()
+            composeRule.onNode(
+                hasText(option.label) and hasAnyAncestor(hasTestTag("editor.optionsPanel")),
+            ).assertExists()
         }
     }
 
     @Test
-    fun `closing the options panel returns the timeline to full height`() {
+    fun `clearing the selection shows the project-level options`() {
         render(selectedClipState())
-
-        val openHeight = composeRule
-            .onNodeWithTag("editor.timeline")
-            .fetchSemanticsNode()
-            .size
-            .height
 
         composeRule.onNodeWithTag("editor.panel.close").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("editor.optionsPanel").assertDoesNotExist()
-        val closedHeight = composeRule
-            .onNodeWithTag("editor.timeline")
-            .fetchSemanticsNode()
-            .size
-            .height
-        assertTrue(
-            "timeline should grow from $openHeight to more than that, was $closedHeight",
-            closedHeight > openHeight,
-        )
+        composeRule.onNodeWithTag("editor.optionsPanel").assertExists()
+        composeRule.onNodeWithTag("editor.projectOptions.note").assertExists()
+        composeRule.onNodeWithText("These options apply to the whole project.").assertExists()
     }
 
     private fun render(initial: EditorUiState) {

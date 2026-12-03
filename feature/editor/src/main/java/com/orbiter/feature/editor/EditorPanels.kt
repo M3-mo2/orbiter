@@ -1,7 +1,6 @@
 package com.orbiter.feature.editor
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,8 +37,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
-import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.Layer
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.timeline.TimelineTokens
@@ -76,6 +75,8 @@ internal fun EditorOptionsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     placement: PanelPlacement = PanelPlacement.BELOW,
+    aspectRatio: AspectRatio = AspectRatio.RATIO_16_9,
+    playheadMs: Long = 0L,
 ) {
     Box(
         modifier = modifier
@@ -89,6 +90,27 @@ internal fun EditorOptionsPanel(
                 onPickImage = onPickMedia,
                 modifier = Modifier.fillMaxSize(),
             )
+        } else if (activeTool == null) {
+            if (selectedBlock == null) {
+                ProjectOptionsPanel(
+                    aspectRatio = aspectRatio,
+                    onEvent = onEvent,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (selectedBlock.isLayer) {
+                LayerOptionsColumns(
+                    block = selectedBlock,
+                    onEvent = onEvent,
+                )
+            } else {
+                ClipOptionsPanel(
+                    block = selectedBlock,
+                    aspectRatio = aspectRatio,
+                    playheadMs = playheadMs,
+                    onEvent = onEvent,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         } else {
             Row(
                 modifier = Modifier
@@ -97,7 +119,6 @@ internal fun EditorOptionsPanel(
             ) {
                 when (activeTool) {
                     EditorTool.MEDIA_BROWSER -> Unit
-                    EditorTool.LAYER -> Unit
                     EditorTool.AUDIO -> AudioToolColumns(
                         block = selectedBlock,
                         onEvent = onEvent,
@@ -117,19 +138,8 @@ internal fun EditorOptionsPanel(
                         message = "Camera needs a camera to take a photo.",
                         action = "Enable camera",
                     )
-                    null -> if (selectedBlock != null) {
-                        if (selectedBlock.isLayer) {
-                            LayerOptionsColumns(
-                                block = selectedBlock,
-                                onEvent = onEvent,
-                            )
-                        } else {
-                            ClipOptionsColumns(
-                                block = selectedBlock,
-                                onEvent = onEvent,
-                            )
-                        }
-                    }
+                    EditorTool.LAYER,
+                    null -> Unit
                 }
             }
         }
@@ -321,94 +331,6 @@ private fun AudioToolColumns(
 }
 
 @Composable
-private fun ClipOptionsColumns(
-    block: TimelineBlock,
-    onEvent: (EditorEvent) -> Unit,
-) {
-    ClipOption.entries.forEach { option ->
-        PanelColumn(modifier = Modifier.testTag("editor.clipOption")) {
-            Text(
-                text = option.label,
-                color = OrbiterPalette.OnSurface,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            when (option) {
-                ClipOption.EFFECT -> EffectsSheetModel.effects.take(4).forEach { effect ->
-                    OptionChip(
-                        label = effect.label,
-                        selected = block.effect?.type == effect.type,
-                        onClick = {
-                            onEvent(
-                                EditorEvent.ApplyClipEffect(
-                                    block.id,
-                                    EffectSpec(effect.type, 0.5f),
-                                ),
-                            )
-                        },
-                    )
-                }
-                ClipOption.TRANSITION -> EffectsSheetModel.transitions.forEach { transition ->
-                    OptionChip(
-                        label = transition.label,
-                        selected = block.transition == transition.type,
-                        onClick = {
-                            onEvent(EditorEvent.ApplyTransition(block.id, transition.type))
-                        },
-                    )
-                }
-                ClipOption.SPEED -> listOf(0.5f, 1f, 1.5f, 2f).forEach { speed ->
-                    OptionChip(
-                        label = if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x",
-                        selected = block.speed == speed,
-                        onClick = { onEvent(EditorEvent.SetClipSpeed(block.id, speed)) },
-                    )
-                }
-                ClipOption.CROP -> listOf("Free", "1:1", "16:9", "9:16").forEach { ratio ->
-                    OptionChip(
-                        label = ratio,
-                        selected = false,
-                        onClick = { },
-                    )
-                }
-                ClipOption.MIX -> {
-                    var volume by remember(block.id, block.volumePercent) {
-                        mutableFloatStateOf(block.volumePercent.toFloat())
-                    }
-                    Text(
-                        text = "Volume ${volume.roundToInt()}%",
-                        color = OrbiterPalette.OnSurface,
-                        fontSize = 12.sp,
-                    )
-                    Slider(
-                        value = volume.coerceIn(0f, Clip.MAX_VOLUME_PERCENT.toFloat()),
-                        valueRange = 0f..Clip.MAX_VOLUME_PERCENT.toFloat(),
-                        onValueChange = { volume = it },
-                        onValueChangeFinished = {
-                            onEvent(EditorEvent.SetClipVolume(block.id, volume.roundToInt()))
-                        },
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Mute",
-                            color = OrbiterPalette.OnSurface,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = block.isMuted,
-                            onCheckedChange = {
-                                onEvent(EditorEvent.SetClipMuted(block.id, it))
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun StubColumn(
     title: String,
     message: String,
@@ -448,27 +370,5 @@ private fun PanelColumn(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = verticalArrangement,
         content = content,
-    )
-}
-
-@Composable
-private fun OptionChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Text(
-        text = label,
-        color = if (selected) OrbiterPalette.Accent else OrbiterPalette.OnSurface,
-        fontSize = 12.sp,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(
-                if (selected) OrbiterPalette.Accent.copy(alpha = 0.18f) else Color.Transparent,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }
