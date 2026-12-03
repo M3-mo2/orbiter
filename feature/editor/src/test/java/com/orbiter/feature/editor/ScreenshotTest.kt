@@ -332,4 +332,32 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Test
+    fun `the clip options panel with a clip selected`() {
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Clip options",
+            tracks = listOf(
+                TimelineTrack(
+                    key = "video-0",
+                    style = TimelineStyle.VIDEO,
+                    blocks = listOf(clip("a", TimelineStyle.VIDEO, 0L)),
+                ),
+            ),
+            totalDurationMs = 4_000L,
+            compositionDurationMs = 4_000L,
+            playheadMs = 1_500L,
+            selectedClipId = "a",
+        )
+        render("clip-options", 1600, 800) {
+            EditorScreen(
+                uiState = state,
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
 }
