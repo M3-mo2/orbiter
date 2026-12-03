@@ -59,6 +59,35 @@ The pattern is the same each time: the model, the event and the test all exist, 
 finds these is `grep`, not a render.** For any feature, ask which function produces the user's
 output and grep that function for the feature's symbol.
 
+## The audit, in full
+
+Nine features and one conclusion reached twice wrongly. Every row was found by counting a symbol in
+the function that produces the user's output, not by looking at a screen.
+
+| # | feature | what was there | what was missing | state |
+|---|---|---|---|---|
+| 1 | video layers | lane concept, `trackIndex` | mapper put every clip in one track | fixed |
+| 2 | audio in the export | gain in the preview, `AudioFade` | `Effects(emptyList(), …)` | fixed |
+| 3 | layers in the export | text, stickers, handwriting | `grep -c Layer ProjectExporter.kt` = 0 | fixed |
+| 4 | Opacity / Fade / Layer | fields, events, undo | `disabledReason` strings that were false | fixed |
+| 5 | transitions | five kinds, a picker, a marker | nothing reads the kind | duration real; rendering in b15 |
+| 6 | speed | field, event, a width change | 0 in the player, 0 in the exporter | fixed — `SpeedChangeEffect` |
+| 7 | 25 blend modes | full GLSL, a preview pipeline, no caller | compositor gives one frame per input | removed from the picker |
+| 8 | Reverse | field, checkbox, persistence | never read | pending |
+| 9 | Image Fit | setting, dialog, persistence | never read | pending |
+
+### The two wrong conclusions
+
+Both times, "impossible" was decided by reading class names. `AlphaScale` takes a fixed float and
+`OverlayEffect` places a texture — true, and beside the point, because
+`VideoCompositorSettings.getOverlaySettings(int inputId, long presentationTimeUs)` is called per
+frame with the time and returns alpha, anchor, scale and rotation. `Composition` is in the
+transformer jar and takes several sequences; a comment in `Transitions.kt` claimed it was audio-only.
+
+**So the rule is not "check the API" — it is "build the object and ask it in a unit test."** Reading
+signatures is what produced both errors, and a test is the only thing that cannot be talked out of
+an answer.
+
 ## What the reference does not have
 
 - **No text editor screen.** Every layout was searched; only the options panel and the timeline

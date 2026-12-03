@@ -362,4 +362,28 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Test
+    fun `a transition marker whose width follows its duration`() {
+        val a = clip("a", TimelineStyle.VIDEO, 0L, transition = TransitionType.CROSSFADE, transitionDurationMs = 500L)
+        val b = clip("b", TimelineStyle.VIDEO, 2_000L)
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Transition",
+            tracks = listOf(TimelineTrack(key = "video-0", style = TimelineStyle.VIDEO, blocks = listOf(a, b))),
+            totalDurationMs = 4_000L,
+            compositionDurationMs = 4_000L,
+            playheadMs = 1_900L,
+            selectedClipId = "a",
+        )
+        render("transition-marker", 1600, 800) {
+            EditorScreen(
+                uiState = state,
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
 }
