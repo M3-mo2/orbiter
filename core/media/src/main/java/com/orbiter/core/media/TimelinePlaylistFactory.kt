@@ -7,10 +7,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.CompositionPlayer
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.EditedMediaItemSequence
 import com.orbiter.core.model.Clip
 import java.io.File
 
@@ -20,9 +16,9 @@ import java.io.File
  * [problems] holds one human-readable line per clip that was left out, so the editor can
  * tell the user instead of silently dropping media.
  */
-data class CompositionBuildResult(
-    /** Null when the timeline holds no playable clip. */
-    val composition: Composition?,
+data class PlaylistBuildResult(
+    /** Clipped items in timeline order. Empty when nothing is playable. */
+    val items: List<MediaItem>,
     val durationMs: Long,
     val problems: List<String>,
 )
@@ -34,21 +30,27 @@ data class CompositionBuildResult(
  * that a [CompositionPlayer] consumes. Kept separate from the GL side of `:core:media`.
  */
 @OptIn(UnstableApi::class)
-class TimelineCompositionFactory(private val applicationContext: Context? = null) {
+class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
 
     /** A pure model-to-Media3 conversion. Use [buildWithReport] when errors matter. */
-    fun build(clips: List<Clip>): Composition? = buildWithReport(clips).composition
+    /** A pure model-to-playlist conversion. Use [buildPlaylist] when problems matter. */
+    fun items(clips: List<Clip>): List<MediaItem> = buildPlaylist(clips).items
 
-    fun buildWithReport(clips: List<Clip>): CompositionBuildResult {
+    /**
+     * Turns the timeline into a list of clipped [MediaItem]s in playback order.
+     *
+     * A gap between clips is not represented: ExoPlayer plays the items back to back. The
+     * reference app does the same for a first pass, and it keeps every item's duration
+     * known, which is what the player needs in order to seek.
+     */
+    fun buildPlaylist(clips: List<Clip>): PlaylistBuildResult {
         val problems = mutableListOf<String>()
-        val sequence = EditedMediaItemSequence.Builder(emptyList<EditedMediaItem>())
-        var cursorMs = 0L
-        var added = 0
+        val items = mutableListOf<MediaItem>()
+        var durationMs = 0L
 
         clips.sortedWith(compareBy<Clip> { it.startMs }.thenBy { it.trackIndex })
             .forEach { clip ->
                 val label = clip.sourceUri.substringAfterLast('/').ifBlank { clip.id }
-                val startMs = clip.startMs.coerceAtLeast(0L)
                 val trimStartMs = clip.trimStartMs.coerceAtLeast(0L)
                 val trimEndMs = clip.trimEndMs.coerceAtLeast(0L)
                 if (trimEndMs - trimStartMs < Clip.MIN_TRIM_MS) {
@@ -60,13 +62,7 @@ class TimelineCompositionFactory(private val applicationContext: Context? = null
                     return@forEach
                 }
 
-                // A composition with gaps is rejected by CompositionPlayer, so a hole in
-                // the timeline is played as a shorter wait rather than a black segment.
-                if (startMs > cursorMs) {
-                    cursorMs = startMs
-                }
-
-                val mediaItem = MediaItem.Builder()
+                items += MediaItem.Builder()
                     .setUri(clip.sourceUri)
                     .setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder()
@@ -75,24 +71,12 @@ class TimelineCompositionFactory(private val applicationContext: Context? = null
                             .build(),
                     )
                     .build()
-                sequence.addItem(EditedMediaItem.Builder(mediaItem).build())
-                added++
-                cursorMs = maxOf(cursorMs, startMs + clip.timelineDurationMs.coerceAtLeast(0L))
+                durationMs += clip.timelineDurationMs.coerceAtLeast(0L)
             }
 
-        // An empty timeline cannot be played at all: CompositionPlayer requires at least
-        // one sequence containing at least one item, and rejects a gap-only composition.
-        // The editor therefore only builds a composition once a clip exists.
-        val composition = if (added == 0) {
-            // CompositionPlayer requires a sequence with at least one item and rejects gaps,
-            // so an empty timeline has no playable composition at all.
-            null
-        } else {
-            Composition.Builder(listOf(sequence.build())).build()
-        }
-        return CompositionBuildResult(
-            composition = composition,
-            durationMs = cursorMs,
+        return PlaylistBuildResult(
+            items = items,
+            durationMs = durationMs,
             problems = problems,
         )
     }
@@ -107,8 +91,6 @@ class TimelineCompositionFactory(private val applicationContext: Context? = null
         .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ false)
         .build()
 
-    fun previewCompositionPlayer(context: Context): CompositionPlayer =
-        CompositionPlayer.Builder(context).build()
 
     private fun canRead(sourceUri: String): Boolean {
         if (sourceUri.isBlank()) return false

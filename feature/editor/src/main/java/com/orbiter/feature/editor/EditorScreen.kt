@@ -80,7 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.orbiter.core.ui.theme.OrbiterPalette
 import androidx.media3.common.C
 import androidx.media3.common.Player
-import com.orbiter.core.media.TimelineCompositionFactory
+import com.orbiter.core.media.TimelinePlaylistFactory
 import com.orbiter.feature.editor.timeline.TimelineCanvas
 import java.util.Locale
 
@@ -147,7 +147,7 @@ fun EditorScreen(
 
     val context = LocalContext.current
     val player = remember {
-        TimelineCompositionFactory().previewCompositionPlayer(context)
+        TimelinePlaylistFactory().previewPlayer(context)
     }
 
     DisposableEffect(player) {
@@ -176,11 +176,10 @@ fun EditorScreen(
         }
     }
 
-    LaunchedEffect(player, uiState.composition) {
-        // CompositionPlayer.setComposition throws IllegalArgumentException when the
-        // composition holds gaps or no sequence, so nothing is set until a clip exists.
-        val composition = uiState.composition ?: return@LaunchedEffect
-        player.setComposition(composition)
+    LaunchedEffect(player, uiState.playlist) {
+        // A plain ExoPlayer playlist: each item carries its own clipping range, so the
+        // trims are already applied and no transform is needed to preview the timeline.
+        player.setMediaItems(uiState.playlist)
         player.prepare()
         player.seekTo(uiState.playheadMs)
     }

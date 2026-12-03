@@ -2,7 +2,7 @@
 
 package com.orbiter.feature.editor
 
-import androidx.media3.transformer.Composition
+import androidx.media3.common.MediaItem
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
@@ -60,7 +60,8 @@ data class EditorUiState(
     val tracks: List<TimelineTrack> = emptyList(),
     val totalDurationMs: Long = 0L,
     val compositionDurationMs: Long = 0L,
-    val composition: Composition? = null,
+    /** Clipped items in timeline order; empty until a playable clip exists. */
+    val playlist: List<MediaItem> = emptyList(),
     val playheadMs: Long = 0L,
     val isPlaying: Boolean = false,
     val pixelsPerSecond: Float = DEFAULT_PIXELS_PER_SECOND,

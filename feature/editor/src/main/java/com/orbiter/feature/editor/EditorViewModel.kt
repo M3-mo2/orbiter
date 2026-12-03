@@ -11,7 +11,7 @@ import com.orbiter.core.domain.usecase.AddClip
 import com.orbiter.core.domain.usecase.DeleteClip
 import com.orbiter.core.domain.usecase.SplitClip
 import com.orbiter.core.media.MediaDurationReader
-import com.orbiter.core.media.TimelineCompositionFactory
+import com.orbiter.core.media.TimelinePlaylistFactory
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Project
 import com.orbiter.core.model.ProjectGraph
@@ -36,7 +36,7 @@ class EditorViewModel @Inject constructor(
     private val addClip = AddClip(repository)
     private val deleteClip = DeleteClip(repository)
     private val splitClip = SplitClip(repository)
-    private val compositionFactory = TimelineCompositionFactory(appContext)
+    private val playlistFactory = TimelinePlaylistFactory(appContext)
     private val durationReader = MediaDurationReader(appContext)
 
     private val _uiState = MutableStateFlow(EditorUiState())
@@ -44,8 +44,8 @@ class EditorViewModel @Inject constructor(
 
     private var projectId: String? = null
     private var observeJob: Job? = null
-    private var compositionJob: Job? = null
-    private var compositionGeneration = 0L
+    private var playlistJob: Job? = null
+    private var playlistGeneration = 0L
     private var seekGeneration = 0L
     private var resumeAfterScrub = false
     private var scrollGeneration = 0L
@@ -61,8 +61,8 @@ class EditorViewModel @Inject constructor(
         this.projectId = projectId
         undoStack.clear()
         redoStack.clear()
-        compositionJob?.cancel()
-        compositionGeneration++
+        playlistJob?.cancel()
+        playlistGeneration++
         seekGeneration = 0L
         resumeAfterScrub = false
         updateState {
@@ -72,7 +72,7 @@ class EditorViewModel @Inject constructor(
                 tracks = emptyList(),
                 totalDurationMs = 0L,
                 compositionDurationMs = 0L,
-                composition = null,
+                playlist = emptyList(),
                 playheadMs = if (restoring) {
                     savedStateHandle.get<Long>(KEY_PLAYHEAD_MS) ?: 0L
                 } else {
@@ -129,23 +129,23 @@ class EditorViewModel @Inject constructor(
             )
         }
         updateHistoryFlags()
-        rebuildComposition(graph.clips)
+        rebuildPlaylist(graph.clips)
     }
 
-    private fun rebuildComposition(clips: List<Clip>) {
-        val generation = ++compositionGeneration
-        compositionJob?.cancel()
-        compositionJob = viewModelScope.launch {
+    private fun rebuildPlaylist(clips: List<Clip>) {
+        val generation = ++playlistGeneration
+        playlistJob?.cancel()
+        playlistJob = viewModelScope.launch {
             val result = withContext(Dispatchers.Default) {
-                compositionFactory.buildWithReport(clips)
+                playlistFactory.buildPlaylist(clips)
             }
-            if (generation != compositionGeneration) return@launch
+            if (generation != playlistGeneration) return@launch
             val message = result.problems
                 .takeIf { it.isNotEmpty() }
                 ?.joinToString(separator = "\n")
             updateState {
                 it.copy(
-                    composition = result.composition,
+                    playlist = result.items,
                     compositionDurationMs = result.durationMs,
                     snackbarMessage = message ?: it.snackbarMessage,
                     playheadMs = it.playheadMs.coerceIn(
