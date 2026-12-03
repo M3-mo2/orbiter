@@ -248,6 +248,8 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.TrimClip -> trimClip(event)
             is EditorEvent.MoveClip -> moveClip(event)
             is EditorEvent.MoveLayer -> moveLayer(event)
+            is EditorEvent.MoveClipLayer -> moveClipLayer(event)
+            is EditorEvent.MoveLayerStack -> moveLayerStack(event)
             is EditorEvent.DeleteClip -> deleteSelectedClip()
             is EditorEvent.ApplyClipEffect -> applyClipEffect(event)
             is EditorEvent.SetClipBlend -> setClipBlend(event)
@@ -929,6 +931,151 @@ class EditorViewModel @Inject constructor(
                 ),
             )
             updateState { it.copy(selectedClipId = layer.id) }
+        }
+    }
+
+    private fun moveClipLayer(event: EditorEvent.MoveClipLayer) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val clips = repository.getClips(id)
+            val clip = clips.firstOrNull { it.id == event.clipId } ?: return@launch
+            if (clip.trackIndex > 0) {
+                moveAudioClipLayer(clips, clip, event.move)
+            } else {
+                moveVideoClipLayer(clips, clip, event.move)
+            }
+        }
+    }
+
+    private suspend fun moveAudioClipLayer(
+        clips: List<Clip>,
+        clip: Clip,
+        move: LayerMove,
+    ) {
+        val id = projectId ?: return
+        val tracks = clips.filter { it.trackIndex > 0 }
+            .map { it.trackIndex }
+            .distinct()
+            .sorted()
+        if (tracks.isEmpty()) return
+        val current = clip.trackIndex
+        val start = clip.startMs
+        val end = start + clip.timelineDurationMs
+
+        fun overlaps(trackIndex: Int): Boolean = clips.any { other ->
+            other.id != clip.id &&
+                other.trackIndex == trackIndex &&
+                start < other.startMs + other.timelineDurationMs &&
+                other.startMs < end
+        }
+
+        val target = when (move) {
+            LayerMove.RAISE -> current - 1
+            LayerMove.LOWER -> current + 1
+            LayerMove.TO_FRONT -> tracks.firstOrNull { !overlaps(it) } ?: return
+            LayerMove.TO_BACK -> tracks.lastOrNull { !overlaps(it) } ?: return
+        }
+        if (target !in tracks || target == current || overlaps(target)) return
+
+        pushUndo()
+        repository.updateClip(clip.copy(trackIndex = target))
+        updateState { it.copy(selectedClipId = clip.id) }
+        recomputeProject(id)
+        updateHistoryFlags()
+    }
+
+    /**
+     * Video lanes are derived from overlap, not stored. Try the clip's current start and
+     * every clip boundary on the target lane; keep the nearest candidate that the lane
+     * rule actually places in that lane. Refuse when the target lane is occupied at the
+     * clip's current span or no free slot puts it there.
+     */
+    private suspend fun moveVideoClipLayer(
+        clips: List<Clip>,
+        clip: Clip,
+        move: LayerMove,
+    ) {
+        val id = projectId ?: return
+        val lanes = clips.videoLanes()
+        val currentLane = lanes.indexOfFirst { lane -> lane.any { it.id == clip.id } }
+        if (currentLane < 0 || lanes.isEmpty()) return
+        val durationMs = clip.timelineDurationMs
+        val start = clip.startMs
+        val end = start + durationMs
+
+        fun laneFree(lane: List<Clip>): Boolean = lane.none { other ->
+            other.id != clip.id &&
+                start < other.startMs + other.timelineDurationMs &&
+                other.startMs < end
+        }
+
+        val target = when (move) {
+            LayerMove.RAISE -> currentLane - 1
+            LayerMove.LOWER -> currentLane + 1
+            LayerMove.TO_FRONT -> lanes.indices.firstOrNull { laneFree(lanes[it]) } ?: return
+            LayerMove.TO_BACK -> lanes.indices.lastOrNull { laneFree(lanes[it]) } ?: return
+        }
+        if (target !in lanes.indices || target == currentLane) return
+        val targetLane = lanes[target]
+        if (!laneFree(targetLane)) return
+
+        val others = clips.filterNot { it.id == clip.id }
+        val candidates = buildSet {
+            add(start)
+            add(0L)
+            others.forEach { other ->
+                add(other.startMs)
+                add(other.startMs + other.timelineDurationMs)
+                add((other.startMs - durationMs).coerceAtLeast(0L))
+                add((other.startMs + other.timelineDurationMs - durationMs).coerceAtLeast(0L))
+            }
+        }
+        val placed = candidates
+            .asSequence()
+            .filter { candidate ->
+                candidate >= 0L && targetLane.none { other ->
+                    candidate < other.startMs + other.timelineDurationMs &&
+                        other.startMs < candidate + durationMs
+                }
+            }
+            .mapNotNull { candidate ->
+                val after = others + clip.copy(startMs = candidate)
+                val lane = after.videoLanes()
+                    .indexOfFirst { current -> current.any { it.id == clip.id } }
+                if (lane == target) candidate else null
+            }
+            .minByOrNull { kotlin.math.abs(it - start) }
+            ?: return
+
+        if (placed == clip.startMs) return
+        pushUndo()
+        repository.updateClip(clip.copy(startMs = placed))
+        updateState { it.copy(selectedClipId = clip.id) }
+        recomputeProject(id)
+        updateHistoryFlags()
+    }
+
+    private fun moveLayerStack(event: EditorEvent.MoveLayerStack) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val layers = repository.getLayers(id)
+            val layer = layers.firstOrNull { it.id == event.layerId } ?: return@launch
+            val zIndices = layers.map { it.zIndex }.distinct().sorted()
+            if (zIndices.isEmpty()) return@launch
+            val current = zIndices.indexOf(layer.zIndex).coerceAtLeast(0)
+            val targetIndex = when (event.move) {
+                LayerMove.RAISE -> current - 1
+                LayerMove.LOWER -> current + 1
+                LayerMove.TO_FRONT -> 0
+                LayerMove.TO_BACK -> zIndices.lastIndex
+            }
+            if (targetIndex !in zIndices.indices || targetIndex == current) return@launch
+            val target = zIndices[targetIndex]
+            pushUndo()
+            repository.updateLayer(layer.copy(zIndex = target))
+            updateState { it.copy(selectedClipId = layer.id) }
+            recomputeProject(id)
+            updateHistoryFlags()
         }
     }
 

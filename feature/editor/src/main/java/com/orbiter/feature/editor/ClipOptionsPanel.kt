@@ -49,6 +49,9 @@ import kotlin.math.roundToInt
 private val optionLabelColor = Color(0xFFD2D2D3)
 private val optionDividerColor = Color(0xFF2E3036)
 
+private const val FADE_LIMIT_MS = 2_000L
+private const val FADE_STEP_MS = 100L
+
 private data class RatioChip(val label: String, val aspect: AspectRatio?)
 
 private val cropRatioChips = listOf(
@@ -73,8 +76,8 @@ private val tintSwatches = listOf(
 
 /**
  * The reference's options for exactly one selected clip: eleven labelled rows in its order.
- * The first seven rows act on the clip. The last four are present because the reference
- * offers them, and each states its reason instead of pretending to work.
+ * Opacity, Fade and Layer act on the clip; Animation is the only row that still states a
+ * reason instead of pretending to work.
  */
 @Composable
 internal fun ClipOptionsPanel(
@@ -185,9 +188,9 @@ private fun ClipOptionRow(
                     ClipOption.ROTATE -> RotateControl(block, onEvent)
                     ClipOption.COLOR -> ColorControl(block, onEvent)
                     ClipOption.FILTER -> FilterControl(block, onEvent)
-                    ClipOption.OPACITY,
-                    ClipOption.FADE,
-                    ClipOption.LAYER,
+                    ClipOption.OPACITY -> OpacityControl(block, onEvent)
+                    ClipOption.FADE -> FadeControl(block, onEvent)
+                    ClipOption.LAYER -> LayerControl(block, onEvent)
                     ClipOption.ANIMATION -> DisabledReason(reason ?: "")
                 }
             }
@@ -619,6 +622,146 @@ private fun FilterControl(
             }
         }
     }
+}
+
+@Composable
+private fun OpacityControl(
+    block: TimelineBlock,
+    onEvent: (EditorEvent) -> Unit,
+) {
+    var opacity by remember(block.id, block.opacity) {
+        mutableFloatStateOf(block.opacity.coerceIn(0f, 1f))
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Slider(
+            value = opacity,
+            onValueChange = { opacity = it.coerceIn(0f, 1f) },
+            onValueChangeFinished = {
+                onEvent(EditorEvent.SetClipOpacity(block.id, opacity))
+            },
+            valueRange = 0f..1f,
+            modifier = Modifier
+                .weight(1f)
+                .height(32.dp)
+                .testTag("editor.opacity.slider"),
+        )
+        Text(
+            text = "${(opacity * 100f).roundToInt()}%",
+            color = optionLabelColor,
+            fontSize = 10.sp,
+            modifier = Modifier.width(38.dp),
+        )
+    }
+}
+
+@Composable
+private fun FadeControl(
+    block: TimelineBlock,
+    onEvent: (EditorEvent) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FadeStepper(
+            label = "Fade in",
+            value = block.fadeInMs,
+            testTag = "editor.fade.in",
+            onChange = { onEvent(EditorEvent.SetClipFadeIn(block.id, it)) },
+        )
+        FadeStepper(
+            label = "Fade out",
+            value = block.fadeOutMs,
+            testTag = "editor.fade.out",
+            onChange = { onEvent(EditorEvent.SetClipFadeOut(block.id, it)) },
+        )
+    }
+}
+
+@Composable
+private fun FadeStepper(
+    label: String,
+    value: Long,
+    testTag: String,
+    onChange: (Long) -> Unit,
+) {
+    var current by remember(label, value) { mutableLongStateOf(value.coerceIn(0L, FADE_LIMIT_MS)) }
+    Row(
+        modifier = Modifier.testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = OrbiterPalette.Muted,
+            fontSize = 9.sp,
+            modifier = Modifier.width(44.dp),
+        )
+        StepperButton(
+            text = "-",
+            onClick = {
+                current = (current - FADE_STEP_MS).coerceAtLeast(0L)
+                onChange(current)
+            },
+            testTag = "$testTag.minus",
+        )
+        Text(
+            text = "${current}ms",
+            color = optionLabelColor,
+            fontSize = 10.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(52.dp),
+        )
+        StepperButton(
+            text = "+",
+            onClick = {
+                current = (current + FADE_STEP_MS).coerceAtMost(FADE_LIMIT_MS)
+                onChange(current)
+            },
+            testTag = "$testTag.plus",
+        )
+    }
+}
+
+@Composable
+private fun LayerControl(
+    block: TimelineBlock,
+    onEvent: (EditorEvent) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LayerMove.entries.forEach { move ->
+            PanelChip(
+                label = move.label(),
+                selected = false,
+                onClick = {
+                    if (block.isLayer) {
+                        onEvent(EditorEvent.MoveLayerStack(block.id, move))
+                    } else {
+                        onEvent(EditorEvent.MoveClipLayer(block.id, move))
+                    }
+                },
+                testTag = "editor.layer.${move.name.lowercase()}",
+            )
+        }
+    }
+}
+
+private fun LayerMove.label(): String = when (this) {
+    LayerMove.RAISE -> "Raise"
+    LayerMove.LOWER -> "Lower"
+    LayerMove.TO_FRONT -> "To front"
+    LayerMove.TO_BACK -> "To back"
 }
 
 @Composable
