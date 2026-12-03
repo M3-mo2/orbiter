@@ -8,7 +8,7 @@ A clean-room Android video editor that follows the product surface documented in
 | Milestone | Status | Notes |
 |---|---|---|
 | M1 — buildable skeleton | Verified | Multi-module Gradle build, Compose theme, Hilt, Room and Media3 wired. |
-| M2 — project model and persistence | Verified (build/tests) | Immutable model, Room schema with exported schema, repository round-trip tests, dashboard with create/rename/delete. |
+| M2 — project model and persistence | Verified (build/tests) | Immutable model, Room schema with exported schema and repository round-trip tests. Home is an animated dashboard with a menu row, a primary action card and horizontally scrolling Recent/Projects sections; create/rename/duplicate/delete are wired. |
 | M3 — the editor screen | Implemented, awaiting CI | MVI editor with preview, transport, single-surface timeline (continuous scroll, centred-playhead scrubbing, pinch zoom, trim handles), reference-timed motion, tool tray and photo picker. Device rendering UNVERIFIED. |
 | M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
 | M6 — audio | Implemented, awaiting CI | Per-clip volume, fade-in/out and mute persisted in Room; waveform extraction and timeline drawing; one audio sheet for both Audio and Volume. Device audio and real-file waveform extraction UNVERIFIED. |
@@ -115,9 +115,9 @@ The dashboard and editor could not be exercised on an emulator or physical devic
 environment. The Compose screens compile and are wired into `MainActivity`, but the
 following runtime behaviours are **UNVERIFIED**:
 
-- Rendering the project grid and empty state on a device.
-- Creating a project from the FAB and navigating into the editor.
-- Long-press rename and delete dialogs against the on-disk Room database.
+- Rendering the rebuilt home dashboard, its shimmer, section stagger and press springs on a device.
+- Creating a project from the primary card and navigating into the editor.
+- Long-press rename / duplicate / delete dialogs against the on-disk Room database.
 - **Editor screenshots** — no emulator is available here, so no M3 screenshots could be
   captured. The expected layout is described in the "Editor layout" section above.
 - Opening the system photo picker and inserting a clip at the playhead.

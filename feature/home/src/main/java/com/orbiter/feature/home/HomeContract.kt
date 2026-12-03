@@ -19,6 +19,7 @@ sealed interface HomeEvent {
     data object NewProject : HomeEvent
     data class OpenProject(val projectId: String) : HomeEvent
     data class LongPressProject(val project: Project) : HomeEvent
+    data class DuplicateProject(val projectId: String) : HomeEvent
     data object DismissDialog : HomeEvent
     data class StartRename(val projectId: String, val currentName: String) : HomeEvent
     data class StartDelete(val projectId: String, val name: String) : HomeEvent
