@@ -49,7 +49,7 @@ class ProjectExporterTest {
         )
         val states = mutableListOf<ExportState>()
 
-        val result = exporter.export(emptyList(), AspectRatio.RATIO_16_9) { states += it }
+        val result = exporter.export(emptyList(), emptyList(), AspectRatio.RATIO_16_9) { states += it }
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().isNotBlank())
@@ -114,7 +114,7 @@ class ProjectExporterTest {
         val states = Collections.synchronizedList(mutableListOf<ExportState>())
 
         val job = async(start = CoroutineStart.UNDISPATCHED) {
-            exporter.export(listOf(clip()), AspectRatio.RATIO_16_9) { states += it }
+            exporter.export(listOf(clip()), emptyList(), AspectRatio.RATIO_16_9) { states += it }
         }
         assertTrue("transform did not start", started.await(5, TimeUnit.SECONDS))
         val partial = outputFile ?: error("no output file was created")

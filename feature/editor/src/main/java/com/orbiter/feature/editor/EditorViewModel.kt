@@ -58,6 +58,7 @@ class EditorViewModel @Inject constructor(
     private var resumeAfterScrub = false
     private var scrollGeneration = 0L
     private var currentClips: List<Clip> = emptyList()
+    private var currentLayers: List<Layer> = emptyList()
     private var currentAspectRatio: AspectRatio = AspectRatio.RATIO_16_9
     private var exportJob: Job? = null
     private val clipOptionOverrides = mutableMapOf<String, ClipOptionOverride>()
@@ -76,6 +77,7 @@ class EditorViewModel @Inject constructor(
         exporter.cancel()
         exportJob = null
         currentClips = emptyList()
+        currentLayers = emptyList()
         clipOptionOverrides.clear()
         playlistJob?.cancel()
         playlistGeneration++
@@ -130,6 +132,7 @@ class EditorViewModel @Inject constructor(
 
     private fun applyGraph(graph: ProjectGraph) {
         currentClips = graph.clips
+        currentLayers = graph.layers
         currentAspectRatio = graph.project.aspectRatio
         clipOptionOverrides.keys.retainAll(graph.clips.mapTo(mutableSetOf()) { it.id })
         val tracks = graph.clips.toTimelineTracks(graph.layers)
@@ -329,7 +332,7 @@ class EditorViewModel @Inject constructor(
         }
         updateState { it.copy(exportSheet = ExportSheetState.Running(0f)) }
         exportJob = viewModelScope.launch {
-            exporter.export(clips, currentAspectRatio) { exportState ->
+            exporter.export(clips, currentLayers, currentAspectRatio) { exportState ->
                 when (exportState) {
                     is ExportState.Progress -> updateExportRunning(exportState.fraction)
                     is ExportState.Done -> updateState { current ->

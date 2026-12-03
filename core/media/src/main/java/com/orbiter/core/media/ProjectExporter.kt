@@ -4,7 +4,16 @@ package com.orbiter.core.media
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.RectF
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -12,7 +21,10 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.Size
+import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.VideoCompositorSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ProgressHolder
@@ -23,10 +35,15 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
+import com.orbiter.core.model.Layer
+import com.orbiter.core.model.LayerKind
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -34,54 +51,461 @@ import kotlinx.coroutines.withContext
 
 sealed interface ExportState {
     data class Progress(val fraction: Float) : ExportState
-    data class Done(val uri: String) : ExportState
+
+    /**
+     * [droppedLayers] names every layer the exporter could not draw. It is empty only
+     * when the file contains every video lane and every layer.
+     */
+    data class Done(
+        val uri: String,
+        val droppedLayers: List<String> = emptyList(),
+    ) : ExportState {
+        val skippedLayers: List<String> get() = droppedLayers
+        val complete: Boolean get() = droppedLayers.isEmpty()
+    }
+
     data class Failed(val reason: String) : ExportState
 }
 
-/** The timeline does not carry a gap; clips are joined in start-time order. */
+/** A layer rendered to a PNG that can be used as an image overlay input. */
+internal data class RenderedLayer(
+    val imageUri: String,
+    val width: Int,
+    val height: Int,
+)
+
+internal fun interface LayerImageRenderer {
+    /** Returns null when this layer cannot be drawn, so the caller can report it. */
+    fun render(layer: Layer): RenderedLayer?
+}
+
 internal data class ExportCompositionPlan(
     val composition: Composition,
     val aspectRatio: AspectRatio,
     val presentation: Presentation,
     val videoEffects: List<Effect>,
+    /** The video clips grouped into composited lanes, in lane order. */
+    val videoLanes: List<List<Clip>> = emptyList(),
+    /** Layer ids that became overlay sequences over the video lanes. */
+    val overlayLayerIds: List<String> = emptyList(),
+    /** The image sequences composited above the video lanes. */
+    val overlaySequences: List<EditedMediaItemSequence> = emptyList(),
+    /** Layers that were not drawn; [ExportState.Done] carries these too. */
+    val droppedLayers: List<String> = emptyList(),
+) {
+    val skippedLayers: List<String> get() = droppedLayers
+    val laneCount: Int get() = videoLanes.size
+    val sequenceCount: Int get() = composition.sequences.size
+}
+
+/**
+ * The lane rule lives here as well as in `feature/editor/EditorContract.kt`. Both copies
+ * must stay in lockstep: first lane whose last clip ends at or before this clip starts,
+ * otherwise a new lane, so touching clips share a lane. The editor is edited by another
+ * owner, hence the copy; `ProjectExportLanesTest` pins the same five cases the editor tests.
+ */
+internal fun List<Clip>.videoLanes(): List<List<Clip>> {
+    val ordered = filter { it.trackIndex <= 0 }
+        .sortedWith(compareBy<Clip> { it.startMs }.thenBy { it.id })
+    val lanes = mutableListOf<MutableList<Clip>>()
+    val laneEnds = mutableListOf<Long>()
+    ordered.forEach { clip ->
+        val endMs = clip.startMs + clip.timelineDurationMs
+        val laneIndex = laneEnds.indexOfFirst { it <= clip.startMs }
+        if (laneIndex >= 0) {
+            lanes[laneIndex].add(clip)
+            laneEnds[laneIndex] = endMs
+        } else {
+            lanes.add(mutableListOf(clip))
+            laneEnds.add(endMs)
+        }
+    }
+    return lanes
+}
+
+/** Keeps the old no-layer seam for callers that only want the video plan. */
+internal fun buildExportComposition(
+    clips: List<Clip>,
+    aspectRatio: AspectRatio,
+): ExportCompositionPlan = buildExportComposition(
+    clips = clips,
+    layers = emptyList(),
+    aspectRatio = aspectRatio,
+    layerRenderer = null,
 )
 
 internal fun buildExportComposition(
     clips: List<Clip>,
+    layers: List<Layer>,
     aspectRatio: AspectRatio,
+    layerRenderer: LayerImageRenderer? = null,
 ): ExportCompositionPlan {
-    val editedItems = clips
-        .sortedWith(compareBy<Clip> { it.startMs }.thenBy { it.trackIndex })
-        .map { clip ->
-            val trimStartMs = clip.trimStartMs.coerceAtLeast(0L)
-            val trimEndMs = clip.trimEndMs.coerceAtLeast(0L)
-            val mediaItem = MediaItem.Builder()
-                .setMediaId(clip.id)
-                .setUri(clip.sourceUri)
-                .setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(trimStartMs)
-                        .setEndPositionMs(trimEndMs)
-                        .build(),
-                )
-                .build()
-            EditedMediaItem.Builder(mediaItem).build()
+    val lanes = clips.videoLanes()
+    val audioTracks = clips.audioTrackGroups()
+    val sequences = mutableListOf<EditedMediaItemSequence>()
+
+    // Compositor inputs are video sequences in order: video lanes first, then overlays.
+    // Audio sequences carry no video and stay at the end so the indices still line up.
+    lanes.forEach { lane -> sequences += laneSequence(lane) }
+
+    val overlaySequences = mutableListOf<EditedMediaItemSequence>()
+    val overlayLayerIds = mutableListOf<String>()
+    val droppedLayers = mutableListOf<String>()
+    val orderedLayers = layers
+        .filter { it.endMs > it.startMs }
+        .sortedWith(compareBy<Layer> { it.zIndex }.thenBy { it.startMs }.thenBy { it.id })
+    orderedLayers.forEach { layer ->
+        val rendered = layerRenderer?.let { renderer ->
+            runCatching { renderer.render(layer) }.getOrNull()
         }
-    val sequence = EditedMediaItemSequence(editedItems)
-    // Isolated so a future Media3 version can change the presentation spelling once.
+        if (rendered == null) {
+            droppedLayers += layerLabel(layer)
+        } else {
+            overlaySequences += overlaySequence(layer, rendered)
+            overlayLayerIds += layer.id
+        }
+    }
+    sequences += overlaySequences
+    audioTracks.forEach { track -> sequences += laneSequence(track) }
+
+    // Layers with no positive duration cannot be drawn, but silently omitting them would
+    // make Done lie about the file.
+    layers.filter { it.endMs <= it.startMs }.forEach { droppedLayers += layerLabel(it) }
+
     val presentation = presentationFor(aspectRatio)
     val videoEffects = listOf<Effect>(presentation)
     val effects = Effects(emptyList(), videoEffects)
-    val composition = Composition.Builder(sequence)
-        .setEffects(effects)
-        .build()
+    val builder = if (sequences.isEmpty()) {
+        Composition.Builder(EditedMediaItemSequence(emptyList()))
+    } else {
+        Composition.Builder(sequences)
+    }
+    builder.setEffects(effects)
+    if (overlaySequences.isNotEmpty()) {
+        // Overlay PNGs are normalised to the frame so their own canvas position is kept.
+        builder.setVideoCompositorSettings(FillFrameCompositorSettings())
+    }
+    val composition = builder.build()
     return ExportCompositionPlan(
         composition = composition,
         aspectRatio = aspectRatio,
         presentation = presentation,
         videoEffects = videoEffects,
+        videoLanes = lanes,
+        overlayLayerIds = overlayLayerIds,
+        overlaySequences = overlaySequences,
+        droppedLayers = droppedLayers,
     )
 }
+
+/**
+ * Audio keeps the trackIndex grouping the timeline gives it, rather than being folded
+ * into the derived video lanes.
+ */
+private fun List<Clip>.audioTrackGroups(): List<List<Clip>> =
+    filter { it.trackIndex > 0 }
+        .groupBy { it.trackIndex }
+        .toSortedMap()
+        .values
+        .map { clips -> clips.sortedWith(compareBy<Clip> { it.startMs }.thenBy { it.id }) }
+
+private fun laneSequence(clips: List<Clip>): EditedMediaItemSequence {
+    val builder = EditedMediaItemSequence.Builder()
+    var cursorUs = 0L
+    clips.forEach { clip ->
+        val startUs = clip.startMs.coerceAtLeast(0L) * 1_000L
+        if (startUs > cursorUs) {
+            // Media3 1.5.1 keeps gaps only when the builder is told about them.
+            builder.addGap(startUs - cursorUs)
+        }
+        builder.addItem(editedItemFor(clip))
+        val endUs = (clip.startMs.coerceAtLeast(0L) + clip.timelineDurationMs) * 1_000L
+        cursorUs = maxOf(cursorUs, endUs)
+    }
+    return builder.build()
+}
+
+private fun editedItemFor(clip: Clip): EditedMediaItem {
+    val trimStartMs = clip.trimStartMs.coerceAtLeast(0L)
+    val trimEndMs = clip.trimEndMs.coerceAtLeast(0L)
+    val mediaItem = MediaItem.Builder()
+        .setMediaId(clip.id)
+        .setUri(clip.sourceUri)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(trimStartMs)
+                .setEndPositionMs(trimEndMs)
+                .build(),
+        )
+        .build()
+    return EditedMediaItem.Builder(mediaItem).build()
+}
+
+private fun overlaySequence(layer: Layer, rendered: RenderedLayer): EditedMediaItemSequence {
+    val startUs = layer.startMs.coerceAtLeast(0L) * 1_000L
+    val durationUs = layer.durationMs * 1_000L
+    val mediaItem = MediaItem.Builder()
+        .setMediaId("layer-${layer.id}")
+        .setUri(rendered.imageUri)
+        .setMimeType(MIME_PNG)
+        .setImageDurationMs(layer.durationMs)
+        .build()
+    val item = EditedMediaItem.Builder(mediaItem)
+        .setDurationUs(durationUs)
+        .setFrameRate(LAYER_FRAME_RATE)
+        .setRemoveAudio(true)
+        .build()
+    val builder = EditedMediaItemSequence.Builder()
+    if (startUs > 0L) builder.addGap(startUs)
+    builder.addItem(item)
+    return builder.build()
+}
+
+private fun layerLabel(layer: Layer): String = buildString {
+    append(layer.kind.name.lowercase())
+    append(" layer ")
+    append(layer.id)
+    if (layer.kind == LayerKind.TEXT && layer.text.isNotBlank()) {
+        append(": ")
+        append(layer.text)
+    }
+}
+
+/**
+ * The overlay PNGs are full-frame canvases. Scale each compositor input to the output
+ * frame so an overlay is not shrunk by its own pixel dimensions.
+ */
+private class FillFrameCompositorSettings : VideoCompositorSettings {
+    private var outputSize: Size? = null
+    private var inputSizes: List<Size> = emptyList()
+
+    override fun getOutputSize(inputSizes: List<Size>): Size {
+        this.inputSizes = inputSizes
+        val size = inputSizes.firstOrNull() ?: Size(1920, 1080)
+        outputSize = size
+        return size
+    }
+
+    override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+        val output = outputSize ?: return OverlaySettings.Builder().build()
+        val input = inputSizes.getOrNull(inputId)
+            ?: return OverlaySettings.Builder().build()
+        if (input.width <= 0 || input.height <= 0) {
+            return OverlaySettings.Builder().build()
+        }
+        return OverlaySettings.Builder()
+            .setScale(
+                output.width.toFloat() / input.width,
+                output.height.toFloat() / input.height,
+            )
+            .build()
+    }
+}
+
+/**
+ * Draws a layer onto a transparent canvas sized to the project aspect ratio. The PNGs
+ * are fed to Media3 as image inputs in overlay sequences; a layer that cannot produce a
+ * bitmap is returned as null so the caller reports it instead of dropping it silently.
+ */
+private class AndroidLayerRenderer(
+    private val context: Context,
+    private val directory: File,
+    aspectRatio: AspectRatio,
+) : LayerImageRenderer {
+    private val width: Int
+    private val height: Int
+    private var nextIndex = 0
+
+    init {
+        if (aspectRatio.value >= 1f) {
+            height = CANVAS_LONG_SIDE
+            width = (CANVAS_LONG_SIDE * aspectRatio.value).roundToInt()
+        } else {
+            width = CANVAS_LONG_SIDE
+            height = (CANVAS_LONG_SIDE / aspectRatio.value).roundToInt()
+        }
+    }
+
+    override fun render(layer: Layer): RenderedLayer? {
+        if (layer.durationMs <= 0L) return null
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        val drawn = when (layer.kind) {
+            LayerKind.TEXT -> drawText(canvas, layer)
+            LayerKind.STICKER -> drawSticker(canvas, layer)
+            LayerKind.HANDWRITING, LayerKind.IMAGE -> drawContent(canvas, layer)
+        }
+        if (!drawn) {
+            bitmap.recycle()
+            return null
+        }
+        directory.mkdirs()
+        val file = File(directory, "layer-${safeName(layer.id)}-${nextIndex++}.png")
+        val written = runCatching {
+            file.outputStream().use { output ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            }
+        }.getOrDefault(false)
+        bitmap.recycle()
+        if (!written || !file.exists() || file.length() == 0L) return null
+        return RenderedLayer(Uri.fromFile(file).toString(), width, height)
+    }
+
+    private fun drawText(canvas: Canvas, layer: Layer): Boolean {
+        val text = layer.text
+        if (text.isBlank()) return false
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = layer.colorArgb
+            textAlign = Paint.Align.CENTER
+            textSize = layer.fontSizeSp * height / 360f
+        }
+        val lines = text.split('\n')
+        val lineHeight = (paint.descent() - paint.ascent()) * 1.15f
+        canvas.save()
+        applyTransform(canvas, layer)
+        var y = -(lines.size - 1) * lineHeight / 2f - (paint.ascent() + paint.descent()) / 2f
+        lines.forEach { line ->
+            canvas.drawText(line, 0f, y, paint)
+            y += lineHeight
+        }
+        canvas.restore()
+        return true
+    }
+
+    private fun drawSticker(canvas: Canvas, layer: Layer): Boolean {
+        val loaded = layer.contentUri?.let(::loadBitmap)
+        canvas.save()
+        applyTransform(canvas, layer)
+        if (loaded != null) {
+            drawCentred(canvas, loaded)
+            loaded.recycle()
+        } else {
+            drawStickerShape(canvas, layer)
+        }
+        canvas.restore()
+        return true
+    }
+
+    private fun drawContent(canvas: Canvas, layer: Layer): Boolean {
+        val loaded = layer.contentUri?.let(::loadBitmap) ?: return false
+        canvas.save()
+        applyTransform(canvas, layer)
+        drawCentred(canvas, loaded)
+        loaded.recycle()
+        canvas.restore()
+        return true
+    }
+
+    private fun applyTransform(canvas: Canvas, layer: Layer) {
+        val centreX = width * (0.5f + layer.transform.x / 2f)
+        val centreY = height * (0.5f + layer.transform.y / 2f)
+        val scale = layer.transform.scale.coerceAtLeast(0.01f)
+        canvas.translate(centreX, centreY)
+        canvas.rotate(layer.transform.rotation)
+        canvas.scale(scale, scale)
+    }
+
+    private fun drawCentred(canvas: Canvas, bitmap: Bitmap) {
+        val limit = minOf(width, height) * 0.5f
+        val scale = if (bitmap.width > limit || bitmap.height > limit) {
+            limit / maxOf(bitmap.width, bitmap.height).toFloat()
+        } else {
+            1f
+        }
+        val halfW = bitmap.width * scale / 2f
+        val halfH = bitmap.height * scale / 2f
+        canvas.drawBitmap(
+            bitmap,
+            null,
+            RectF(-halfW, -halfH, halfW, halfH),
+            Paint(Paint.FILTER_BITMAP_FLAG),
+        )
+    }
+
+    private fun drawStickerShape(canvas: Canvas, layer: Layer) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = layer.colorArgb
+            style = Paint.Style.FILL
+        }
+        val radius = minOf(width, height) * 0.18f
+        when (layer.stickerShape?.lowercase()) {
+            "square" -> canvas.drawRect(-radius, -radius, radius, radius, paint)
+            "triangle" -> {
+                val path = Path().apply {
+                    moveTo(0f, -radius)
+                    lineTo(radius, radius)
+                    lineTo(-radius, radius)
+                    close()
+                }
+                canvas.drawPath(path, paint)
+            }
+            "star" -> canvas.drawPath(starPath(radius), paint)
+            "heart" -> canvas.drawPath(heartPath(radius), paint)
+            else -> canvas.drawCircle(0f, 0f, radius, paint)
+        }
+    }
+
+    private fun starPath(radius: Float): Path = Path().apply {
+        val points = 10
+        repeat(points) { index ->
+            val r = if (index % 2 == 0) radius else radius * 0.45f
+            val angle = -Math.PI / 2 + index * Math.PI / 5
+            val x = (cos(angle) * r).toFloat()
+            val y = (sin(angle) * r).toFloat()
+            if (index == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+
+    private fun heartPath(radius: Float): Path = Path().apply {
+        moveTo(0f, radius * 0.75f)
+        cubicTo(
+            -radius * 1.4f,
+            -radius * 0.1f,
+            -radius * 0.65f,
+            -radius,
+            0f,
+            -radius * 0.35f,
+        )
+        cubicTo(
+            radius * 0.65f,
+            -radius,
+            radius * 1.4f,
+            -radius * 0.1f,
+            0f,
+            radius * 0.75f,
+        )
+        close()
+    }
+
+    private fun loadBitmap(source: String): Bitmap? {
+        if (source.isBlank()) return null
+        return runCatching {
+            val uri = Uri.parse(source)
+            when (uri.scheme?.lowercase()) {
+                "content", "android.resource" ->
+                    context.contentResolver.openInputStream(uri)
+                        ?.use { stream -> BitmapFactory.decodeStream(stream) }
+                "file" -> uri.path?.let { path -> BitmapFactory.decodeFile(path) }
+                null -> BitmapFactory.decodeFile(source)
+                else -> context.contentResolver.openInputStream(uri)
+                    ?.use { stream -> BitmapFactory.decodeStream(stream) }
+            }
+        }.getOrNull()
+    }
+
+    private fun safeName(value: String): String =
+        value.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
+            .joinToString("")
+
+    private companion object {
+        const val CANVAS_LONG_SIDE = 1080
+    }
+}
+
+private const val MIME_PNG = "image/png"
+private const val LAYER_FRAME_RATE = 30
 
 internal fun presentationFor(aspectRatio: AspectRatio): Presentation =
     Presentation.createForAspectRatio(aspectRatio.value, Presentation.LAYOUT_SCALE_TO_FIT)
@@ -203,6 +627,7 @@ class ProjectExporter internal constructor(
 
     suspend fun export(
         clips: List<Clip>,
+        layers: List<Layer>,
         aspectRatio: AspectRatio,
         onState: (ExportState) -> Unit,
     ): Result<String> {
@@ -213,6 +638,10 @@ class ProjectExporter internal constructor(
         }
 
         val tempFile = ExportFileNames.next(context.cacheDir, clock())
+        val overlayDirectory = File(
+            context.cacheDir,
+            "export-layers-${tempFile.nameWithoutExtension}",
+        )
         val run = ActiveExport(tempFile)
         synchronized(lock) {
             if (activeExport != null) {
@@ -227,7 +656,12 @@ class ProjectExporter internal constructor(
         var progressRunnable: Runnable? = null
         var engine: ExportEngine? = null
         try {
-            val plan = buildExportComposition(clips, aspectRatio)
+            val plan = buildExportComposition(
+                clips = clips,
+                layers = layers,
+                aspectRatio = aspectRatio,
+                layerRenderer = AndroidLayerRenderer(context, overlayDirectory, aspectRatio),
+            )
             engine = engineFactory.create(
                 context,
                 object : ExportCallbacks {
@@ -265,7 +699,7 @@ class ProjectExporter internal constructor(
                         onState(ExportState.Failed(reason))
                         return Result.failure(IOException(reason, error))
                     }
-                    onState(ExportState.Done(uri))
+                    onState(ExportState.Done(uri, plan.droppedLayers))
                     Result.success(uri)
                 }
 
@@ -291,6 +725,7 @@ class ProjectExporter internal constructor(
             progressRunnable?.let(handler::removeCallbacks)
             engine?.release()
             tempFile.delete()
+            overlayDirectory.deleteRecursively()
             synchronized(lock) {
                 if (activeExport === run) activeExport = null
             }

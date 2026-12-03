@@ -104,8 +104,13 @@ palette from `SPEC.md` — no purple theme, no default Material blue.
   estimated size and the reference warning line. An empty timeline shows a message and the
   Export button stays disabled.
 - `:core:media` gained `ProjectExporter`, which builds one Media3 `EditedMediaItemSequence`
-  in timeline order, applies each clip's trim as a `ClippingConfiguration`, and attaches
-  the project ratio through `Presentation.createForAspectRatio(..., SCALE_TO_FIT)`.
+  per derived video lane, applies each clip's trim as a `ClippingConfiguration`, and attaches
+  the project ratio through `Presentation.createForAspectRatio(..., SCALE_TO_FIT)`. Lanes
+  are composited together, so overlapping clips stay simultaneous instead of concatenating.
+- Text, sticker and handwriting layers are drawn to transparent PNGs and added as image
+  overlay sequences above the video lanes, positioned by layer start and duration. If a
+  layer cannot be rendered, `ExportState.Done` names it in `droppedLayers` rather than
+  claiming the file is complete.
 - While the transform runs the same sheet shows **Saving...**, a determinate bar, the
   percentage and **Cancel**. Progress is read every 200 ms from
   `transformer.getProgress(holder)`, and cancel calls `transformer.cancel()`, removes the
@@ -114,8 +119,8 @@ palette from `SPEC.md` — no purple theme, no default Material blue.
   insert on API 29+, and the public Movies directory plus a `MediaStore` row on API 21–28.
   The sheet then shows **Saved Successfully**, a selectable `content://` uri and **Open**
   (`ACTION_VIEW`). Failures show the error plus the reason verbatim and **Copy**.
-- Gaps are still not emitted. The output joins the clips back to back, so a timeline with
-  holes exports shorter than the editor's timeline.
+- Timeline gaps are emitted with `EditedMediaItemSequence.Builder.addGap`, so a lane with
+  holes keeps its real timing instead of failing or shortening the output.
 
 ## What works in the timeline rebuild
 
@@ -234,10 +239,13 @@ The supplied JDK in this environment is headless and has no `jlink`; the bundled
 - `PreviewChromeTest` and `DurationSpinnerViewModelTest`: no spinner without a selection,
   the spinner's clip duration, the effect-only filter slider, fullscreen hiding the
   timeline/tool row, and the duration clamp at the source and at the trim floor.
-- `ProjectExporterTest`: an empty timeline fails before an engine is created, the composed
-  presentation carries the requested ratio, two exports in the same millisecond get
-  different names, and cancelling returns `Failed("Cancelled")` after deleting the partial
-  file. An actual transform cannot run on the JVM, so it is not asserted here.
+- `ProjectExporterTest` and `ProjectExportLanesTest`: an empty timeline fails before an
+  engine is created, the composed presentation carries the requested ratio, two exports in
+  the same millisecond get different names, cancelling returns `Failed("Cancelled")` after
+  deleting the partial file, overlapping clips become separate sequences, a shared lane
+  keeps both items, a gap in a lane does not throw, and a layer is either an overlay
+  sequence or named as dropped. An actual transform cannot run on the JVM, so it is not
+  asserted here.
 
 ### UNVERIFIED
 
@@ -278,10 +286,11 @@ following runtime behaviours are **UNVERIFIED**:
   fade math tests. Audio gain/fade playback, the 40% mute rendering and the fade triangles
   need a device and are **UNVERIFIED**.
 - **M7 export** — no real transform can run on the JVM and no emulator is available here,
-  so the Media3 encode, the 200 ms progress driving a real transform, the `MediaStore`
-  insert on API 29+, the legacy public-directory path and the `ACTION_VIEW` result are
-  **UNVERIFIED**. A long export can also be interrupted when the app goes to the
-  background; a foreground service is the follow-up and no `WakeLock` is held.
+  so the Media3 encode, lane compositing, image-overlay layer rendering, the 200 ms
+  progress driving a real transform, the `MediaStore` insert on API 29+, the legacy
+  public-directory path and the `ACTION_VIEW` result are **UNVERIFIED**. A long export can
+  also be interrupted when the app goes to the background; a foreground service is the
+  follow-up and no `WakeLock` is held.
 - **Preview chrome** — the JVM tests cover the spinner appearing only with a selection, the
   effect-only filter slider, the fullscreen layout and the duration clamp. The 250 ms
   preview resize, spinner drag/fling feel, shutter flash and the `PixelCopy` write to
