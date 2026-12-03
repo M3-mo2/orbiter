@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -103,8 +106,12 @@ class EditorStructureTest {
             11,
             composeRule.onAllNodesWithTag("editor.clipOption").fetchSemanticsNodes().size,
         )
+        // "Layer" names both a tool in the strip and a row in this panel, exactly as it does in
+        // the reference, so the assertion has to say which one it means.
         ClipOption.entries.forEach { option ->
-            composeRule.onNodeWithText(option.label).assertExists()
+            composeRule.onNode(
+                hasText(option.label) and hasAnyAncestor(hasTestTag("editor.optionsPanel")),
+            ).assertExists()
         }
     }
 

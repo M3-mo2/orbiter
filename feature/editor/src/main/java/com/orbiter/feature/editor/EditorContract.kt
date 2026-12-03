@@ -364,7 +364,7 @@ private fun Clip.audioStyle(): TimelineStyle {
     }
 }
 
-private fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = TimelineBlock(
+internal fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = TimelineBlock(
     id = id,
     startMs = startMs.coerceAtLeast(0L),
     durationMs = timelineDurationMs.coerceAtLeast(0L),

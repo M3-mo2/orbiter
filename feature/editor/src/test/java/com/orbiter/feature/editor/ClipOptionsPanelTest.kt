@@ -211,7 +211,9 @@ class ClipOptionsViewModelTest {
                             TimelineTrack(
                                 key = "video",
                                 style = TimelineStyle.VIDEO,
-                                blocks = listOf(OptionsRepository.clip()),
+                                blocks = listOf(
+                                    OptionsRepository.clip().toTimelineBlock(TimelineStyle.VIDEO),
+                                ),
                             ),
                         ),
                         selectedClipId = "c1",
@@ -244,9 +246,16 @@ class ClipOptionsViewModelTest {
             .fetchSemanticsNode()
             .size
 
+        // The height is bounded by the preview container, so switching to 9:16 can only narrow
+        // the frame. The contract is the resulting aspect, not the direction each side moved.
         assertTrue(
-            "the preview frame should become taller and narrower: $before -> $after",
-            after.width < before.width && after.height > before.height,
+            "the preview frame should narrow: $before -> $after",
+            after.width < before.width,
+        )
+        val ratio = after.width.toFloat() / after.height.toFloat()
+        assertTrue(
+            "the frame should be 9:16 after the crop, was ${after.width}x${after.height}",
+            kotlin.math.abs(ratio - 9f / 16f) < 0.02f,
         )
     }
 
