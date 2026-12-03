@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.orbiter.core.media.ThumbnailStrip
 import com.orbiter.core.media.WaveformExtractor
+import com.orbiter.core.media.transitionDurationBetween
+import com.orbiter.core.media.transitionMarkerWidthPx
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.timeline.TimelineTokens
 import com.orbiter.feature.editor.EditorEvent
@@ -95,7 +97,6 @@ fun TimelineCanvas(
     val handleSlopPx = with(density) { TimelineTokens.trimTouchSlop.toPx() }
     val playheadSlopPx = with(density) { TimelineTokens.playheadTouchSlop.toPx() }
     val minClipWidthPx = with(density) { TimelineTokens.minClipWidth.toPx() }
-    val transitionButtonPx = with(density) { TimelineTokens.transitionButtonLarge.toPx() }
 
     val displayDurationMs = uiState.displayDurationMs()
     val contentWidthPx = with(density) {
@@ -258,7 +259,6 @@ fun TimelineCanvas(
                                         handleSlopPx = handleSlopPx,
                             playheadSlopPx = playheadSlopPx,
                             rowHeightPx = rowHeightPx,
-                            transitionButtonPx = transitionButtonPx,
                         )
 
                         var moved = false
@@ -993,7 +993,8 @@ private fun DrawScope.drawTransitions(
         for (i in 0 until ordered.size - 1) {
             val first = ordered[i]
             val second = ordered[i + 1]
-            if (first.transition == null && second.transition == null) continue
+            val transitionDurationMs = transitionDurationBetween(first, second)
+            if (transitionDurationMs <= 0L) continue
             val firstGeometry = blockGeometry(
                 block = first,
                 ppsPx = ppsPx,
@@ -1021,7 +1022,8 @@ private fun DrawScope.drawTransitions(
                 firstWidth = firstGeometry.width,
                 secondLeft = secondGeometry.left,
                 secondWidth = secondGeometry.width,
-                buttonPx = buttonPx,
+                durationMs = transitionDurationMs,
+                ppsPx = ppsPx,
             )
             val transitionLeft = range[0]
             val transitionRight = range[1]
@@ -1057,18 +1059,23 @@ private fun DrawScope.drawTransitions(
     }
 }
 
-private fun transitionRange(
+internal fun transitionRange(
     firstLeft: Float,
     firstWidth: Float,
     secondLeft: Float,
     secondWidth: Float,
-    buttonPx: Float,
+    durationMs: Long,
+    ppsPx: Float,
 ): FloatArray {
+    if (durationMs <= 0L) return floatArrayOf(0f, 0f)
     val overlapLeft = max(firstLeft, secondLeft)
     val overlapRight = minOf(firstLeft + firstWidth, secondLeft + secondWidth)
-    if (overlapRight > overlapLeft) return floatArrayOf(overlapLeft, overlapRight)
-    val boundary = firstLeft + firstWidth
-    val half = (buttonPx / 2f).coerceAtLeast(1f)
+    val boundary = if (overlapRight > overlapLeft) {
+        (overlapLeft + overlapRight) / 2f
+    } else {
+        firstLeft + firstWidth
+    }
+    val half = (transitionMarkerWidthPx(durationMs, ppsPx) / 2f).coerceAtLeast(0f)
     return floatArrayOf(boundary - half, boundary + half)
 }
 
@@ -1226,7 +1233,6 @@ private fun resolveGestureTarget(
     rowHeightPx: Float,
     handleSlopPx: Float,
     playheadSlopPx: Float,
-    transitionButtonPx: Float,
 ): GestureTarget {
     // Priority 1: the playhead wins nearest to it.
     if (abs(position.x - playheadX) <= playheadSlopPx) {
@@ -1264,7 +1270,8 @@ private fun resolveGestureTarget(
         for (index in 0 until ordered.size - 1) {
             val first = ordered[index]
             val second = ordered[index + 1]
-            if (first.transition == null && second.transition == null) continue
+            val transitionDurationMs = transitionDurationBetween(first, second)
+            if (transitionDurationMs <= 0L) continue
             val firstLeft = first.startMs / 1000f * ppsPx - scrollPx
             val firstWidth = (first.durationMs / 1000f * ppsPx).coerceAtLeast(1f)
             val secondLeft = second.startMs / 1000f * ppsPx - scrollPx
@@ -1274,7 +1281,8 @@ private fun resolveGestureTarget(
                 firstWidth = firstWidth,
                 secondLeft = secondLeft,
                 secondWidth = secondWidth,
-                buttonPx = transitionButtonPx,
+                durationMs = transitionDurationMs,
+                ppsPx = ppsPx,
             )
             if (position.x in range[0]..range[1]) {
                 return GestureTarget.Transition(first.transition?.let { first } ?: second)

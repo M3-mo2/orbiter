@@ -18,7 +18,22 @@ data class Clip(
     val blend: BlendMode = BlendMode.NORMAL,
     val opacity: Float = 1f,
     val transition: TransitionType? = null,
+    val transitionDurationMs: Long = 0L,
 ) {
+    /**
+     * The transition at this clip's outgoing boundary, or null when its length is zero.
+     * A length without a stored type still counts: the duration is what the timeline and
+     * the picker can actually represent in this round.
+     */
+    val transitionSpec: TransitionSpec?
+        get() {
+            if (transitionDurationMs <= 0L) return null
+            return TransitionSpec(
+                type = transition ?: TransitionType.CROSSFADE,
+                durationMs = transitionDurationMs,
+            )
+        }
+
     val timelineDurationMs: Long
         get() {
             val safeSpeed = speed.coerceAtLeast(MIN_SPEED)

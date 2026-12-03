@@ -75,6 +75,7 @@ class ScreenshotTest {
         effect: EffectSpec? = null,
         blend: BlendMode = BlendMode.NORMAL,
         transition: TransitionType? = null,
+        transitionDurationMs: Long = 0L,
     ) = TimelineBlock(
         id = id,
         startMs = startMs,
@@ -90,6 +91,7 @@ class ScreenshotTest {
         effect = effect,
         blend = blend,
         transition = transition,
+        transitionDurationMs = transitionDurationMs,
     )
 
     @Test
@@ -103,7 +105,7 @@ class ScreenshotTest {
                     style = TimelineStyle.VIDEO,
                     blocks = listOf(
                         clip("a", TimelineStyle.VIDEO, 0L, effect = EffectSpec(EffectType.BLUR_GAUSSIAN, 0.5f)),
-                        clip("b", TimelineStyle.VIDEO, 4_000L, blend = BlendMode.SCREEN, transition = TransitionType.CROSSFADE),
+                        clip("b", TimelineStyle.VIDEO, 4_000L, blend = BlendMode.SCREEN, transition = TransitionType.CROSSFADE, transitionDurationMs = 500L),
                         clip("c", TimelineStyle.VIDEO, 8_000L),
                     ),
                 ),
@@ -159,7 +161,7 @@ class ScreenshotTest {
                     style = TimelineStyle.VIDEO,
                     blocks = listOf(
                         clip("a", TimelineStyle.VIDEO, 0L, effect = EffectSpec(EffectType.BLUR_GAUSSIAN, 0.5f)),
-                        clip("b", TimelineStyle.VIDEO, 4_000L, blend = BlendMode.SCREEN, transition = TransitionType.CROSSFADE),
+                        clip("b", TimelineStyle.VIDEO, 4_000L, blend = BlendMode.SCREEN, transition = TransitionType.CROSSFADE, transitionDurationMs = 500L),
                         clip("c", TimelineStyle.VIDEO, 8_000L),
                     ),
                 ),

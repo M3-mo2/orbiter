@@ -9,6 +9,7 @@ import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
+import com.orbiter.core.model.TransitionSpec
 import com.orbiter.core.model.TransitionType
 import com.orbiter.core.ui.timeline.TimelineTokens
 
@@ -48,6 +49,7 @@ data class TimelineBlock(
     val blend: BlendMode = BlendMode.NORMAL,
     val opacity: Float = 1f,
     val transition: TransitionType? = null,
+    val transitionDurationMs: Long = 0L,
     val isLayer: Boolean = false,
     val layerText: String = "",
     val layerColorArgb: Int = 0xFFFFFFFF.toInt(),
@@ -62,7 +64,17 @@ data class TimelineBlock(
     val saturation: Int = 0,
     val colorTint: String? = null,
     val isReversed: Boolean = false,
-)
+) {
+    val transitionSpec: TransitionSpec?
+        get() = if (transitionDurationMs <= 0L) {
+            null
+        } else {
+            TransitionSpec(
+                type = transition ?: TransitionType.CROSSFADE,
+                durationMs = transitionDurationMs,
+            )
+        }
+}
 
 data class TimelineTrack(
     val key: String,
@@ -276,6 +288,10 @@ sealed interface EditorEvent {
     data class SetClipFadeIn(val clipId: String, val fadeInMs: Long) : EditorEvent
     data class SetClipFadeOut(val clipId: String, val fadeOutMs: Long) : EditorEvent
     data class SetClipMuted(val clipId: String, val isMuted: Boolean) : EditorEvent
+    data class SetClipTransitionDuration(
+        val clipId: String,
+        val durationMs: Long,
+    ) : EditorEvent
     data class ApplyTransition(val clipId: String, val transition: TransitionType?) : EditorEvent
 
     /** Null means the Free crop chip: no fixed output ratio. */
@@ -418,6 +434,7 @@ internal fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = Timelin
     blend = blend,
     opacity = opacity,
     transition = transition,
+    transitionDurationMs = transitionDurationMs,
 )
 
 internal fun TimelineStyle.isAudio(): Boolean = when (this) {

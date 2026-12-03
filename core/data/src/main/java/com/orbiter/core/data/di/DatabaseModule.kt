@@ -27,6 +27,7 @@ object DatabaseModule {
                 OrbiterDatabase.MIGRATION_2_3,
                 OrbiterDatabase.MIGRATION_3_4,
                 OrbiterDatabase.MIGRATION_4_5,
+                OrbiterDatabase.MIGRATION_5_6,
             )
             .build()
 
