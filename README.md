@@ -188,6 +188,25 @@ palette from `SPEC.md` — no purple theme, no default Material blue.
 - When the preview, spinner and a usable 240dp timeline cannot all fit, the spinner strip
   is dropped first so the timeline keeps the space.
 
+## What works in the media browser
+
+- The Media Browser tool now opens a full-screen surface above the editor. Its top bar has
+  back, the ORBITER mark, the current category title, a sort menu (Newest / Oldest / Name),
+  a menu button carrying a dot while a filter is active, and close. The back arrow, close
+  button and system back all return to the editor.
+- The ten reference categories sit in a horizontally scrolling strip of 50 dp cells, icon
+  above a 9 sp label, in the reference order. **Folders** shows the device's MediaStore
+  video and image items; **Recorded** shows recorded video. Albums, Artists, Music, SFX,
+  Songs, Genres, Short Music and Theme Music show the reference message
+  `(no tracks to show)` centred, not a blank grid.
+- The grid uses `LazyVerticalGrid` cells of exactly 120 x 70 dp at 4 dp spacing. A cell
+  fills with a centre-cropped thumbnail, a 16 dp content-type glyph bottom-left, the
+  duration bottom-right at 10 sp, and a premium mark when the item carries one. Selection
+  draws a 40% black dim with a 2 dp accent outline.
+- Tapping toggles multi-select. The bottom bar shows the selection count and Add; adding
+  inserts the chosen items at the playhead in selection order, back to back, as one undo
+  step.
+
 ## Verification
 
 The local gate is:
@@ -265,3 +284,7 @@ following runtime behaviours are **UNVERIFIED**:
   effect-only filter slider, the fullscreen layout and the duration clamp. The 250 ms
   preview resize, spinner drag/fling feel, shutter flash and the `PixelCopy` write to
   `Pictures/ORBITER` need an emulator or device and are **UNVERIFIED**.
+- **Media browser** — JVM tests cover the ten categories, the 120x70/4 dp tokens, the empty
+  message and batch add/undo. The MediaStore query, runtime media permissions, real
+  thumbnail decoding, touch selection and the full-screen overlay on a device are
+  **UNVERIFIED**.

@@ -188,6 +188,9 @@ sealed interface EditorEvent {
     data object PlaybackEnded : EditorEvent
     data class SelectClip(val clipId: String?) : EditorEvent
     data class AddMedia(val uri: String) : EditorEvent
+
+    /** Inserts a browser selection in the order it was chosen, as one undo step. */
+    data class AddMediaBatch(val uris: List<String>) : EditorEvent
     data class AddTextLayer(
         val text: String,
         val colorArgb: Int = 0xFFFFFFFF.toInt(),

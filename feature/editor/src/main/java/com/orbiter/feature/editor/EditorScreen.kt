@@ -4,6 +4,7 @@ package com.orbiter.feature.editor
 
 import android.content.res.Configuration
 import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -166,10 +168,25 @@ fun EditorScreen(
     onPickMedia: () -> Unit,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    /** Lets a render test supply items instead of querying the device's MediaStore. */
+    mediaBrowserItems: List<MediaBrowserItem>? = null,
 ) {
     var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
 
     val context = LocalContext.current
+    val storedBrowserItems by produceState<List<MediaBrowserItem>>(
+        initialValue = emptyList(),
+        key1 = activeTool,
+    ) {
+        if (mediaBrowserItems == null && activeTool == EditorTool.MEDIA_BROWSER) {
+            value = MediaStoreMedia.query(context)
+        }
+    }
+    val browserItems = mediaBrowserItems ?: storedBrowserItems
+
+    BackHandler(enabled = activeTool == EditorTool.MEDIA_BROWSER) {
+        activeTool = null
+    }
     val gainProcessor = remember { GainAudioProcessor() }
     val player = remember {
         TimelinePlaylistFactory().previewPlayer(context, gainProcessor)
@@ -236,7 +253,8 @@ fun EditorScreen(
             .flatMap { it.blocks.asSequence() }
             .firstOrNull { it.id == uiState.selectedClipId }
     }
-    val panelVisible = activeTool != null || selectedBlock != null
+    val panelVisible = selectedBlock != null ||
+        (activeTool != null && activeTool != EditorTool.MEDIA_BROWSER)
     val closePanel = {
         activeTool = null
         onEvent(EditorEvent.SelectClip(null))
@@ -361,6 +379,17 @@ fun EditorScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+        }
+        if (activeTool == EditorTool.MEDIA_BROWSER) {
+            MediaBrowserScreen(
+                allItems = browserItems,
+                onClose = { activeTool = null },
+                onAdd = { uris ->
+                    onEvent(EditorEvent.AddMediaBatch(uris))
+                    activeTool = null
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         uiState.exportSheet?.let { sheet ->
             ExportSheet(
