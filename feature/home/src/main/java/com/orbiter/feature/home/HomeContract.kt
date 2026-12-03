@@ -7,6 +7,7 @@ data class HomeUiState(
     val isLoading: Boolean = true,
     val dialog: HomeDialog? = null,
     val navigateToProjectId: String? = null,
+    val snackbarMessage: String? = null,
 )
 
 sealed interface HomeDialog {
@@ -25,5 +26,6 @@ sealed interface HomeEvent {
     data class StartDelete(val projectId: String, val name: String) : HomeEvent
     data class ConfirmRename(val projectId: String, val name: String) : HomeEvent
     data class ConfirmDelete(val projectId: String) : HomeEvent
+    data object DismissSnackbar : HomeEvent
     data object NavigationHandled : HomeEvent
 }
