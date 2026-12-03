@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.ui.theme.OrbiterPalette
+import com.orbiter.core.ui.timeline.TimelineTokens
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -57,7 +58,7 @@ import kotlinx.coroutines.launch
 /** Measurements read from the reference's `project_editor_main_preview.xml`. */
 object PreviewChromeTokens {
     val previewBackground = Color(0xFF282A34)
-    val spinnerStripBackground = Color(0xFF1E1D28)
+    val spinnerStripBackground = TimelineTokens.spinnerBg
     val watermarkBackground = Color(0x66000000)
 
     val expandButton = 32.dp

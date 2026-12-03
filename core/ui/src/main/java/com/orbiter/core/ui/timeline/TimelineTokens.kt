@@ -17,6 +17,15 @@ object TimelineTokens {
     /** timeline3_pixelsPerSecond, the default zoom. */
     val pixelsPerSecond = 40.dp
 
+    /** project_editor_action_bars — the vertical action strip on the left edge. */
+    val actionBarWidth = 46.dp
+
+    /** editor_option_width — one tool column in the options panel. */
+    val optionWidth = 190.dp
+
+    /** editor_option_height — the options band under the preview in portrait. */
+    val optionHeightPortrait = 212.dp
+
     /** timeline_layer_item_height. */
     val layerRowHeight = 36.dp
 
@@ -122,6 +131,12 @@ object TimelineTokens {
     val bookmarkCornerRadius = 2.dp
 
     // Colours — colors.xml
+
+    /** duration_spinner_bg — the duration strip inside the preview. */
+    val spinnerBg = Color(0xFF1D1C26)
+
+    /** km_slate_medium — the vertical action strip background. */
+    val actionBarBg = Color(0xFF383E49)
 
     /** timeline_bg_color. */
     val timelineBg = Color(0xFF1F212A)

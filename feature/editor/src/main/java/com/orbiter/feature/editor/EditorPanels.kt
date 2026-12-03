@@ -42,24 +42,25 @@ import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.Layer
 import com.orbiter.core.ui.theme.OrbiterPalette
+import com.orbiter.core.ui.timeline.TimelineTokens
 import kotlin.math.roundToInt
 
 /** Measurements quoted from the reference's editor dimens.xml. */
 object EditorStructureTokens {
-    /** project_editor_action_bars — the tool row above the timeline. */
-    val actionBarHeight = 46.dp
+    /** project_editor_action_bars — retained for the legacy horizontal tool row. */
+    val actionBarHeight = TimelineTokens.actionBarWidth
 
-    /** editor_option_height — the short, wide options tray. */
-    val optionHeight = 212.dp
+    /** editor_option_height — retained for callers of the old tray constants. */
+    val optionHeight = TimelineTokens.optionHeightPortrait
 
-    /** editor_option_width — one tool column in that tray. */
-    val optionWidth = 190.dp
+    /** editor_option_width — retained for callers of the old tray constants. */
+    val optionWidth = TimelineTokens.optionWidth
 
     /** project_editor_main_preview — the preview container background. */
     val previewBackground = Color(0xFF282A34)
 
-    /** pedit_background_color, read from the reference's navy family. */
-    val optionBackground = Color(0xFF1A1A26)
+    /** pedit_background_color = km_navy. */
+    val optionBackground = OrbiterPalette.Surface
 }
 
 /**
@@ -74,11 +75,11 @@ internal fun EditorOptionsPanel(
     onPickMedia: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    placement: PanelPlacement = PanelPlacement.BELOW,
 ) {
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .height(EditorStructureTokens.optionHeight)
+            .fillMaxSize()
             .background(EditorStructureTokens.optionBackground)
             .testTag("editor.optionsPanel"),
     ) {
@@ -473,7 +474,7 @@ private fun PanelColumn(
 ) {
     Column(
         modifier = modifier
-            .width(EditorStructureTokens.optionWidth)
+            .width(TimelineTokens.optionWidth)
             .fillMaxHeight()
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = verticalArrangement,

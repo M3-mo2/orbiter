@@ -2,14 +2,16 @@
 
 package com.orbiter.feature.editor
 
+import android.content.res.Configuration
 import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -17,6 +19,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,11 +33,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +69,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -85,6 +91,7 @@ import com.orbiter.core.media.TimelinePlaylistFactory
 import com.orbiter.core.media.fadeMultiplier
 import com.orbiter.core.model.Clip
 import com.orbiter.core.ui.theme.OrbiterPalette
+import com.orbiter.core.ui.timeline.TimelineTokens
 import com.orbiter.feature.editor.timeline.TimelineCanvas
 import java.util.Locale
 
@@ -269,6 +276,15 @@ fun EditorScreen(
         wasPlaying = uiState.isPlaying
     }
 
+    val selectTool: (EditorTool) -> Unit = { tool ->
+        activeTool = if (activeTool == tool) null else tool
+        onEvent(EditorEvent.ToolPressed(tool))
+    }
+    val openTransition: (String) -> Unit = { clipId ->
+        onEvent(EditorEvent.SelectClip(clipId))
+        activeTool = null
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -278,132 +294,72 @@ fun EditorScreen(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp),
         )
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (!uiState.isFullscreen) {
-                EditorTopBar(
+        if (uiState.isLoading) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                ActionBarStrip(
                     uiState = uiState,
+                    activeTool = activeTool,
+                    onTool = selectTool,
                     onEvent = onEvent,
                     onBack = onBack,
                 )
-            }
-            if (uiState.isLoading) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .fillMaxHeight(),
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(color = OrbiterPalette.Accent)
                 }
-            } else if (uiState.isFullscreen) {
-                PreviewSurface(
+            }
+        } else if (uiState.isFullscreen) {
+            PreviewSurface(
+                uiState = uiState,
+                onEvent = onEvent,
+                player = player,
+                flashSignal = flashSignal,
+                selectedBlock = null,
+                onSurfaceReady = { previewSurfaceView = it },
+                onCapture = { onEvent(EditorEvent.Capture) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            when (panelPlacement(LocalConfiguration.current.orientation)) {
+                PanelPlacement.BELOW -> EditorPortrait(
                     uiState = uiState,
-                    onEvent = onEvent,
+                    activeTool = activeTool,
+                    selectedBlock = selectedBlock,
+                    panelVisible = panelVisible,
+                    timelineAlpha = timelineAlpha,
                     player = player,
                     flashSignal = flashSignal,
+                    onEvent = onEvent,
+                    onBack = onBack,
+                    onPickMedia = onPickMedia,
+                    onTool = selectTool,
+                    onClosePanel = closePanel,
+                    onOpenTransition = openTransition,
                     onSurfaceReady = { previewSurfaceView = it },
-                    onCapture = { onEvent(EditorEvent.Capture) },
                     modifier = Modifier.fillMaxSize(),
                 )
-            } else {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
-                    val selected = selectedBlock
-                    // The reference prefers the timeline: in a window too short for the
-                    // preview, the spinner and the tool row, the spinner strip goes first.
-                    val showSpinner = selected != null && maxHeight >= 300.dp
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        PreviewSurface(
-                            uiState = uiState,
-                            onEvent = onEvent,
-                            player = player,
-                            flashSignal = flashSignal,
-                            onSurfaceReady = { previewSurfaceView = it },
-                            onCapture = { onEvent(EditorEvent.Capture) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .heightIn(min = 160.dp),
-                        )
-                        if (showSpinner && selected?.effect != null) {
-                            FilterStrengthSlider(
-                                block = selected,
-                                onEvent = onEvent,
-                            )
-                        }
-                        if (showSpinner && selected != null) {
-                            DurationSpinner(
-                                block = selected,
-                                onDurationChange = { durationMs ->
-                                    onEvent(EditorEvent.SetClipDuration(selected.id, durationMs))
-                                },
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                        ) {
-                            // The options panel is the reference's short, wide tray. It is
-                            // measured only while open, so closing it returns its 212dp to
-                            // the timeline underneath.
-                            AnimatedVisibility(
-                                visible = panelVisible,
-                                enter = slideInVertically(animationSpec = EditorMotion.barIn()) { it } +
-                                    fadeIn(animationSpec = EditorMotion.fadeInShort()),
-                                exit = slideOutVertically(animationSpec = EditorMotion.barOut()) { it } +
-                                    fadeOut(animationSpec = EditorMotion.fadeOutShort()),
-                            ) {
-                                EditorOptionsPanel(
-                                    activeTool = activeTool,
-                                    selectedBlock = selectedBlock,
-                                    onEvent = onEvent,
-                                    onPickMedia = onPickMedia,
-                                    onClose = closePanel,
-                                )
-                            }
-                            EditorToolRow(
-                                activeTool = activeTool,
-                                onTool = { tool ->
-                                    activeTool = if (activeTool == tool) null else tool
-                                    onEvent(EditorEvent.ToolPressed(tool))
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(EditorStructureTokens.actionBarHeight),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .testTag("editor.timeline")
-                                    .graphicsLayer { alpha = timelineAlpha },
-                            ) {
-                                if (
-                                    !uiState.isLoading &&
-                                    uiState.tracks.all { it.blocks.isEmpty() }
-                                ) {
-                                    EmptyEditorOffer(
-                                        onPickMedia = onPickMedia,
-                                        modifier = Modifier.align(Alignment.Center),
-                                    )
-                                }
-                                TimelineCanvas(
-                                    uiState = uiState,
-                                    onEvent = onEvent,
-                                    onOpenTransition = { clipId ->
-                                        onEvent(EditorEvent.SelectClip(clipId))
-                                        activeTool = null
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                    }
-                }
+
+                PanelPlacement.RIGHT -> EditorLandscape(
+                    uiState = uiState,
+                    activeTool = activeTool,
+                    selectedBlock = selectedBlock,
+                    panelVisible = panelVisible,
+                    timelineAlpha = timelineAlpha,
+                    player = player,
+                    flashSignal = flashSignal,
+                    onEvent = onEvent,
+                    onBack = onBack,
+                    onPickMedia = onPickMedia,
+                    onTool = selectTool,
+                    onClosePanel = closePanel,
+                    onOpenTransition = openTransition,
+                    onSurfaceReady = { previewSurfaceView = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
         uiState.exportSheet?.let { sheet ->
@@ -415,6 +371,409 @@ fun EditorScreen(
                 onDismiss = { onEvent(EditorEvent.DismissExport) },
             )
         }
+    }
+}
+
+/** Where the reference puts the options panel for a given orientation. */
+enum class PanelPlacement {
+    BELOW,
+    RIGHT;
+
+    companion object {
+        val BELOW_PREVIEW: PanelPlacement get() = BELOW
+        val RIGHT_OF_PREVIEW: PanelPlacement get() = RIGHT
+    }
+}
+
+fun panelPlacement(orientation: Int): PanelPlacement =
+    if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        PanelPlacement.RIGHT
+    } else {
+        PanelPlacement.BELOW
+    }
+
+@Composable
+internal fun EditorPortrait(
+    uiState: EditorUiState,
+    activeTool: EditorTool?,
+    selectedBlock: TimelineBlock?,
+    panelVisible: Boolean,
+    timelineAlpha: Float,
+    player: Player,
+    flashSignal: Int,
+    onEvent: (EditorEvent) -> Unit,
+    onBack: () -> Unit,
+    onPickMedia: () -> Unit,
+    onTool: (EditorTool) -> Unit,
+    onClosePanel: () -> Unit,
+    onOpenTransition: (String) -> Unit,
+    onSurfaceReady: (SurfaceView) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxSize()) {
+        ActionBarStrip(
+            uiState = uiState,
+            activeTool = activeTool,
+            onTool = onTool,
+            onEvent = onEvent,
+            onBack = onBack,
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        ) {
+            PreviewSurface(
+                uiState = uiState,
+                onEvent = onEvent,
+                player = player,
+                flashSignal = flashSignal,
+                selectedBlock = selectedBlock,
+                onSurfaceReady = onSurfaceReady,
+                onCapture = { onEvent(EditorEvent.Capture) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = 160.dp),
+            )
+            if (selectedBlock?.effect != null) {
+                FilterStrengthSlider(block = selectedBlock, onEvent = onEvent)
+            }
+            AnimatedVisibility(
+                visible = panelVisible,
+                enter = slideInVertically(animationSpec = EditorMotion.barIn()) { it } +
+                    fadeIn(animationSpec = EditorMotion.fadeInShort()),
+                exit = slideOutVertically(animationSpec = EditorMotion.barOut()) { it } +
+                    fadeOut(animationSpec = EditorMotion.fadeOutShort()),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 4.dp, top = 4.dp),
+                ) {
+                    EditorOptionsPanel(
+                        activeTool = activeTool,
+                        selectedBlock = selectedBlock,
+                        onEvent = onEvent,
+                        onPickMedia = onPickMedia,
+                        onClose = onClosePanel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(TimelineTokens.optionHeightPortrait),
+                        placement = PanelPlacement.BELOW,
+                    )
+                }
+            }
+            EditorTimeline(
+                uiState = uiState,
+                onEvent = onEvent,
+                onPickMedia = onPickMedia,
+                timelineAlpha = timelineAlpha,
+                onOpenTransition = onOpenTransition,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = 240.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun EditorLandscape(
+    uiState: EditorUiState,
+    activeTool: EditorTool?,
+    selectedBlock: TimelineBlock?,
+    panelVisible: Boolean,
+    timelineAlpha: Float,
+    player: Player,
+    flashSignal: Int,
+    onEvent: (EditorEvent) -> Unit,
+    onBack: () -> Unit,
+    onPickMedia: () -> Unit,
+    onTool: (EditorTool) -> Unit,
+    onClosePanel: () -> Unit,
+    onOpenTransition: (String) -> Unit,
+    onSurfaceReady: (SurfaceView) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxSize()) {
+        ActionBarStrip(
+            uiState = uiState,
+            activeTool = activeTool,
+            onTool = onTool,
+            onEvent = onEvent,
+            onBack = onBack,
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    PreviewSurface(
+                        uiState = uiState,
+                        onEvent = onEvent,
+                        player = player,
+                        flashSignal = flashSignal,
+                        selectedBlock = selectedBlock,
+                        onSurfaceReady = onSurfaceReady,
+                        onCapture = { onEvent(EditorEvent.Capture) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                    if (selectedBlock?.effect != null) {
+                        FilterStrengthSlider(block = selectedBlock, onEvent = onEvent)
+                    }
+                }
+                val optionsWidth by animateDpAsState(
+                    targetValue = if (panelVisible) TimelineTokens.optionWidth else 0.dp,
+                    animationSpec = EditorMotion.panelIn(),
+                    label = "options-panel-width",
+                )
+                if (panelVisible || optionsWidth > 0.dp) {
+                    EditorOptionsPanel(
+                        activeTool = activeTool,
+                        selectedBlock = selectedBlock,
+                        onEvent = onEvent,
+                        onPickMedia = onPickMedia,
+                        onClose = onClosePanel,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .width(optionsWidth)
+                            .fillMaxHeight(),
+                        placement = PanelPlacement.RIGHT,
+                    )
+                }
+            }
+            EditorTimeline(
+                uiState = uiState,
+                onEvent = onEvent,
+                onPickMedia = onPickMedia,
+                timelineAlpha = timelineAlpha,
+                onOpenTransition = onOpenTransition,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = 240.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorTimeline(
+    uiState: EditorUiState,
+    onEvent: (EditorEvent) -> Unit,
+    onPickMedia: () -> Unit,
+    timelineAlpha: Float,
+    onOpenTransition: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .testTag("editor.timeline")
+            .graphicsLayer { alpha = timelineAlpha },
+    ) {
+        if (uiState.tracks.all { it.blocks.isEmpty() }) {
+            EmptyEditorOffer(
+                onPickMedia = onPickMedia,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        TimelineCanvas(
+            uiState = uiState,
+            onEvent = onEvent,
+            onOpenTransition = onOpenTransition,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+internal fun ActionBarStrip(
+    uiState: EditorUiState,
+    activeTool: EditorTool?,
+    onTool: (EditorTool) -> Unit,
+    onEvent: (EditorEvent) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .width(TimelineTokens.actionBarWidth)
+            .fillMaxHeight()
+            .background(TimelineTokens.actionBarBg)
+            .verticalScroll(rememberScrollState())
+            .testTag("editor.actionBar"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        EditorProjectActions(
+            uiState = uiState,
+            onEvent = onEvent,
+            onBack = onBack,
+        )
+        EditorBarDivider()
+        EditorTool.entries.forEachIndexed { index, tool ->
+            if (index > 0) EditorBarDivider()
+            ActionBarTool(
+                tool = tool,
+                selected = activeTool == tool,
+                onClick = { onTool(tool) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorProjectActions(
+    uiState: EditorUiState,
+    onEvent: (EditorEvent) -> Unit,
+    onBack: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    var editedName by rememberSaveable(uiState.projectName) {
+        mutableStateOf(uiState.projectName)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 3.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CompactActionButton(
+            label = "<",
+            onClick = onBack,
+            modifier = Modifier.testTag("editor.back"),
+        )
+        BasicTextField(
+            value = editedName,
+            onValueChange = { editedName = it },
+            singleLine = true,
+            textStyle = TextStyle(
+                color = OrbiterPalette.OnSurface,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            cursorBrush = SolidColor(OrbiterPalette.Accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    onEvent(EditorEvent.RenameProject(editedName))
+                    focusManager.clearFocus()
+                },
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .padding(horizontal = 2.dp)
+                .onFocusChanged { focusState ->
+                    if (!focusState.isFocused && editedName != uiState.projectName) {
+                        onEvent(EditorEvent.RenameProject(editedName))
+                    }
+                }
+                .testTag("editor.projectName"),
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            CompactActionButton(
+                label = "\u21B6",
+                enabled = uiState.canUndo,
+                onClick = { onEvent(EditorEvent.Undo) },
+                modifier = Modifier.weight(1f),
+            )
+            CompactActionButton(
+                label = "\u21B7",
+                enabled = uiState.canRedo,
+                onClick = { onEvent(EditorEvent.Redo) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        CompactActionButton(
+            label = "Export",
+            enabled = true,
+            onClick = { onEvent(EditorEvent.Export) },
+        )
+    }
+}
+
+@Composable
+private fun CompactActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .height(22.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) OrbiterPalette.OnSurface else OrbiterPalette.Muted,
+            fontSize = 8.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun EditorBarDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(OrbiterPalette.Surface),
+    )
+}
+
+@Composable
+private fun ActionBarTool(
+    tool: EditorTool,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("editor.tool")
+            .background(
+                if (selected) OrbiterPalette.Selected else Color.Transparent,
+            )
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        ToolGlyph(
+            tool = tool,
+            tint = if (selected) OrbiterPalette.Accent else OrbiterPalette.OnSurface,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = tool.label,
+            color = if (selected) OrbiterPalette.Accent else OrbiterPalette.OnSurface,
+            fontSize = 8.sp,
+            lineHeight = 9.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -558,12 +917,14 @@ private fun PreviewSurface(
     onEvent: (EditorEvent) -> Unit,
     player: Player,
     flashSignal: Int,
+    selectedBlock: TimelineBlock?,
     onSurfaceReady: (SurfaceView) -> Unit,
     onCapture: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
         modifier = modifier
+            .testTag("editor.preview")
             .padding(
                 horizontal = if (uiState.isFullscreen) 0.dp else 12.dp,
                 vertical = if (uiState.isFullscreen) 0.dp else 8.dp,
@@ -571,80 +932,101 @@ private fun PreviewSurface(
             .animateContentSize(tween(PreviewChromeTokens.previewBoundsMs))
             .clip(RoundedCornerShape(8.dp))
             .background(EditorStructureTokens.previewBackground),
-        contentAlignment = Alignment.Center,
     ) {
-        val ratio = 16f / 9f
-        val width = when {
-            maxHeight.value <= 0f -> maxWidth
-            maxWidth.value / maxHeight.value > ratio -> maxHeight * ratio
-            else -> maxWidth
-        }
-        val height = width / ratio
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .width(width)
-                .height(height),
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    SurfaceView(ctx).also { view ->
-                        player.setVideoSurfaceView(view)
-                        onSurfaceReady(view)
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
+        Column(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(OrbiterPalette.Surface.copy(alpha = 0.72f))
-                    .clickable { onEvent(EditorEvent.TogglePlayPause) },
+                    .fillMaxWidth()
+                    .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                if (uiState.isPlaying) {
-                    PauseGlyph(color = OrbiterPalette.OnSurface)
-                } else {
-                    PlayGlyph(color = OrbiterPalette.OnSurface)
+                val ratio = 16f / 9f
+                val width = when {
+                    maxHeight.value <= 0f -> maxWidth
+                    maxWidth.value / maxHeight.value > ratio -> maxHeight * ratio
+                    else -> maxWidth
+                }
+                val height = width / ratio
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .width(width)
+                        .height(height),
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            SurfaceView(ctx).also { view ->
+                                player.setVideoSurfaceView(view)
+                                onSurfaceReady(view)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(OrbiterPalette.Surface.copy(alpha = 0.72f))
+                            .clickable { onEvent(EditorEvent.TogglePlayPause) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (uiState.isPlaying) {
+                            PauseGlyph(color = OrbiterPalette.OnSurface)
+                        } else {
+                            PlayGlyph(color = OrbiterPalette.OnSurface)
+                        }
+                    }
+                    PreviewWatermark(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color.Black.copy(alpha = 0.34f))
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { onEvent(EditorEvent.SkipToStart) }) {
+                            Text(text = "|<", color = OrbiterPalette.OnSurface, fontSize = 13.sp)
+                        }
+                        TextButton(onClick = { onEvent(EditorEvent.TogglePlayPause) }) {
+                            Text(
+                                text = if (uiState.isPlaying) "Pause" else "Play",
+                                color = OrbiterPalette.OnSurface,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        TextButton(
+                            onClick = onCapture,
+                            modifier = Modifier.testTag("editor.capture"),
+                        ) {
+                            Text(
+                                text = "Capture",
+                                color = OrbiterPalette.OnSurface,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Text(
+                            text = "${formatTime(uiState.playheadMs)} / " +
+                                formatTime(uiState.compositionDurationMs),
+                            color = OrbiterPalette.AccentMuted,
+                            fontSize = 11.sp,
+                        )
+                    }
                 }
             }
-            PreviewWatermark(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp),
-            )
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color.Black.copy(alpha = 0.34f))
-                    .padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { onEvent(EditorEvent.SkipToStart) }) {
-                    Text(text = "|<", color = OrbiterPalette.OnSurface, fontSize = 13.sp)
-                }
-                TextButton(onClick = { onEvent(EditorEvent.TogglePlayPause) }) {
-                    Text(
-                        text = if (uiState.isPlaying) "Pause" else "Play",
-                        color = OrbiterPalette.OnSurface,
-                        fontSize = 13.sp,
-                    )
-                }
-                TextButton(
-                    onClick = onCapture,
-                    modifier = Modifier.testTag("editor.capture"),
-                ) {
-                    Text(text = "Capture", color = OrbiterPalette.OnSurface, fontSize = 13.sp)
-                }
-                Text(
-                    text = "${formatTime(uiState.playheadMs)} / " +
-                        formatTime(uiState.compositionDurationMs),
-                    color = OrbiterPalette.AccentMuted,
-                    fontSize = 11.sp,
+            if (selectedBlock != null) {
+                DurationSpinner(
+                    block = selectedBlock,
+                    onDurationChange = { durationMs ->
+                        onEvent(EditorEvent.SetClipDuration(selectedBlock.id, durationMs))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -693,8 +1075,8 @@ private fun PauseGlyph(color: Color) {
 }
 
 @Composable
-private fun ToolGlyph(tool: EditorTool, tint: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
+private fun ToolGlyph(tool: EditorTool, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(24.dp)) {
         val stroke = Stroke(width = 1.5.dp.toPx())
         val w = size.width
         val h = size.height
