@@ -739,24 +739,64 @@ class EditorViewModel @Inject constructor(
     private fun moveClip(event: EditorEvent.MoveClip) {
         val id = projectId ?: return
         viewModelScope.launch {
-            val clip = repository.getClip(event.clipId) ?: return@launch
-            val trackCount = _uiState.value.tracks.size.coerceAtLeast(1)
-            val newTrackIndex = event.newTrackIndex.coerceIn(0, trackCount - 1)
+            val clips = repository.getClips(id)
+            val clip = clips.firstOrNull { it.id == event.clipId } ?: return@launch
             val requestedStart = event.newStartMs.coerceAtLeast(0L)
-            val siblings = repository.getClips(id)
-                .filter { it.id != clip.id && it.trackIndex == newTrackIndex }
-            val resolvedStart = resolveStart(
-                requestedStart = requestedStart,
-                durationMs = clip.timelineDurationMs.coerceAtLeast(0L),
-                siblings = siblings,
-            ) ?: return@launch
-            if (clip.startMs == resolvedStart && clip.trackIndex == newTrackIndex) {
+            val durationMs = clip.timelineDurationMs.coerceAtLeast(0L)
+
+            if (clip.trackIndex > 0) {
+                val trackCount = _uiState.value.tracks.size.coerceAtLeast(1)
+                val newTrackIndex = event.newTrackIndex.coerceIn(0, trackCount - 1)
+                val siblings = clips.filter {
+                    it.id != clip.id && it.trackIndex == newTrackIndex
+                }
+                val resolvedStart = resolveStart(
+                    requestedStart = requestedStart,
+                    durationMs = durationMs,
+                    siblings = siblings,
+                ) ?: return@launch
+                if (clip.startMs == resolvedStart && clip.trackIndex == newTrackIndex) {
+                    return@launch
+                }
+                pushUndo()
+                repository.updateClip(
+                    clip.copy(startMs = resolvedStart, trackIndex = newTrackIndex),
+                )
+                updateState { it.copy(selectedClipId = clip.id) }
+                recomputeProject(id)
+                updateHistoryFlags()
                 return@launch
             }
-            pushUndo()
-            repository.updateClip(
-                clip.copy(startMs = resolvedStart, trackIndex = newTrackIndex),
+
+            val lanes = clips.videoLanes()
+            val currentLane = lanes.indexOfFirst { lane -> lane.any { it.id == clip.id } }
+            if (currentLane < 0) return@launch
+            val targetLane = event.newTrackIndex.coerceIn(
+                0,
+                (lanes.size - 1).coerceAtLeast(0),
             )
+            val siblings = lanes[targetLane].filter { it.id != clip.id }
+            val resolvedStart = if (targetLane == currentLane) {
+                resolveStart(
+                    requestedStart = requestedStart,
+                    durationMs = durationMs,
+                    siblings = siblings,
+                )
+            } else {
+                val timelineEndMs = clips.maxOfOrNull {
+                    it.startMs + it.timelineDurationMs
+                } ?: 0L
+                val upperBoundMs = maxOf(timelineEndMs, requestedStart + durationMs)
+                resolveStartWithin(
+                    requestedStart = requestedStart,
+                    durationMs = durationMs,
+                    siblings = siblings,
+                    upperBoundMs = upperBoundMs,
+                )
+            } ?: return@launch
+            if (clip.startMs == resolvedStart) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(startMs = resolvedStart))
             updateState { it.copy(selectedClipId = clip.id) }
             recomputeProject(id)
             updateHistoryFlags()
@@ -767,6 +807,18 @@ class EditorViewModel @Inject constructor(
         requestedStart: Long,
         durationMs: Long,
         siblings: List<Clip>,
+    ): Long? = resolveStartWithin(
+        requestedStart = requestedStart,
+        durationMs = durationMs,
+        siblings = siblings,
+        upperBoundMs = Long.MAX_VALUE,
+    )
+
+    private fun resolveStartWithin(
+        requestedStart: Long,
+        durationMs: Long,
+        siblings: List<Clip>,
+        upperBoundMs: Long,
     ): Long? {
         fun overlaps(start: Long): Boolean {
             val end = start + durationMs
@@ -783,7 +835,11 @@ class EditorViewModel @Inject constructor(
                 add(sibling.startMs + sibling.timelineDurationMs)
                 add(sibling.startMs - durationMs)
             }
-        }.filter { it >= 0L && !overlaps(it) }
+        }.filter {
+            it >= 0L &&
+                it + durationMs <= upperBoundMs &&
+                !overlaps(it)
+        }
         return candidates.minByOrNull { kotlin.math.abs(it - requestedStart) }
     }
 

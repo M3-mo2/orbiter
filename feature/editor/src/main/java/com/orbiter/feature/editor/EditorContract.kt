@@ -291,10 +291,40 @@ sealed interface EditorEvent {
     data class ToolPressed(val tool: EditorTool) : EditorEvent
 }
 
+/**
+ * Places video clips on derived lanes the way a calendar places overlapping meetings.
+ *
+ * The list is ordered by start then id so the result never depends on input order. A clip
+ * takes the first lane whose last clip has already ended (touching counts as free); when
+ * every open lane is still busy a new lane is started.
+ */
+internal fun List<Clip>.videoLanes(): List<List<Clip>> {
+    val ordered = filter { it.trackIndex <= 0 }
+        .sortedWith(compareBy<Clip> { it.startMs }.thenBy { it.id })
+    val lanes = mutableListOf<MutableList<Clip>>()
+    val laneEnds = mutableListOf<Long>()
+    ordered.forEach { clip ->
+        val endMs = clip.startMs + clip.timelineDurationMs
+        val laneIndex = laneEnds.indexOfFirst { it <= clip.startMs }
+        if (laneIndex >= 0) {
+            lanes[laneIndex].add(clip)
+            laneEnds[laneIndex] = endMs
+        } else {
+            lanes.add(mutableListOf(clip))
+            laneEnds.add(endMs)
+        }
+    }
+    return lanes
+}
+
 internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrack> {
-    val video = filter { it.trackIndex <= 0 }
-        .sortedBy { it.startMs }
-        .map { it.toTimelineBlock(TimelineStyle.VIDEO) }
+    val videoTracks = videoLanes().mapIndexed { laneIndex, lane ->
+        TimelineTrack(
+            key = "video-$laneIndex",
+            style = TimelineStyle.VIDEO,
+            blocks = lane.map { it.toTimelineBlock(TimelineStyle.VIDEO) },
+        )
+    }
     val audioTracks = filter { it.trackIndex > 0 }
         .groupBy { it.trackIndex }
         .toSortedMap()
@@ -312,7 +342,7 @@ internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrac
         .map { it.toLayerTrack() }
 
     return buildList {
-        add(TimelineTrack(key = "video", style = TimelineStyle.VIDEO, blocks = video))
+        addAll(videoTracks)
         addAll(audioTracks)
         addAll(overlayTracks)
     }
