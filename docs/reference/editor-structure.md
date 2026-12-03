@@ -62,3 +62,10 @@ screen's composition is visible. No XML is copied into this repository.
 <FrameLayout layout_width=fill_parent layout_height=fill_parent>
   <FragmentContainerView id=@id/project_editor_options_panel_container layout_width=fill_parent layout_height=fill_parent>
 ```
+
+## Scratch notes on the preview chrome
+
+Reading `project_editor_main_preview.xml` in full: the container is `#ff282a34`, the expand
+control is 32 dp with a 24 dp icon, the spinner strip is 56 dp on `#ff1e1d28`, the filter
+slider is 66 dp and sits directly above the spinner, the watermark is 32 dp, and a
+`ShutterView` covers everything in `#ffffffff` for capture flashes.
