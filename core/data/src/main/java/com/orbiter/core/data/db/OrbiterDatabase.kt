@@ -23,7 +23,7 @@ import com.orbiter.core.data.db.entity.ProjectEntity
         AudioSettingsEntity::class,
         EffectEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class OrbiterDatabase : RoomDatabase() {
@@ -59,6 +59,63 @@ abstract class OrbiterDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE clips ADD COLUMN fadeInMs INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE clips ADD COLUMN fadeOutMs INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE clips ADD COLUMN isMuted INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        @JvmField
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE projects ADD COLUMN defaultLayerDurationMs " +
+                        "INTEGER NOT NULL DEFAULT 3000",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `layers_new` (" +
+                        "`id` TEXT NOT NULL, " +
+                        "`projectId` TEXT, " +
+                        "`clipId` TEXT, " +
+                        "`kind` TEXT NOT NULL, " +
+                        "`x` REAL NOT NULL, " +
+                        "`y` REAL NOT NULL, " +
+                        "`scale` REAL NOT NULL, " +
+                        "`rotation` REAL NOT NULL, " +
+                        "`zIndex` INTEGER NOT NULL, " +
+                        "`startMs` INTEGER NOT NULL, " +
+                        "`endMs` INTEGER NOT NULL, " +
+                        "`text` TEXT NOT NULL, " +
+                        "`colorArgb` INTEGER NOT NULL, " +
+                        "`fontSizeSp` REAL NOT NULL, " +
+                        "`stickerShape` TEXT, " +
+                        "`contentUri` TEXT, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                        "FOREIGN KEY(`clipId`) REFERENCES `clips`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "INSERT OR REPLACE INTO `layers_new` (" +
+                        "`id`, `projectId`, `clipId`, `kind`, `x`, `y`, `scale`, " +
+                        "`rotation`, `zIndex`, `startMs`, `endMs`, `text`, " +
+                        "`colorArgb`, `fontSizeSp`, `stickerShape`, `contentUri`) " +
+                        "SELECT `id`, " +
+                        "(SELECT `projectId` FROM `clips` WHERE `clips`.`id` = `layers`.`clipId`), " +
+                        "`clipId`, `kind`, `x`, `y`, `scale`, `rotation`, `zIndex`, " +
+                        "`startMs`, `endMs`, '', -1, 32.0, NULL, NULL " +
+                        "FROM `layers` " +
+                        "WHERE `clipId` IS NULL " +
+                        "OR `clipId` IN (SELECT `id` FROM `clips`)",
+                )
+                db.execSQL("DROP TABLE `layers`")
+                db.execSQL("ALTER TABLE `layers_new` RENAME TO `layers`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_layers_projectId` " +
+                        "ON `layers` (`projectId`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_layers_clipId` " +
+                        "ON `layers` (`clipId`)",
+                )
             }
         }
 

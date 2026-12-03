@@ -396,10 +396,17 @@ fun TimelineCanvas(
                                                 ),
                                             )
                                         } else {
-                                            val upperBound = max(
-                                                target.block.sourceDurationMs,
-                                                target.block.trimEndMs,
-                                            )
+                                            // A layer is not backed by a source clip, so its
+                                            // end edge can extend indefinitely; a media clip
+                                            // stops at the end of its source media.
+                                            val upperBound = if (target.block.isLayer) {
+                                                Long.MAX_VALUE
+                                            } else {
+                                                max(
+                                                    target.block.sourceDurationMs,
+                                                    target.block.trimEndMs,
+                                                )
+                                            }
                                             val newTrimEnd = (target.block.trimEndMs +
                                                 (deltaTimeline * safeSpeed).toLong())
                                                 .coerceIn(
@@ -1148,8 +1155,13 @@ private fun clampTrimDelta(
         val maxExtend = minOf(availableSourcePx, baseStartPx).coerceAtLeast(0f)
         rawPx.coerceIn(-maxExtend, maxShrink)
     } else {
-        val availableSourceMs = (block.sourceDurationMs - block.trimEndMs).coerceAtLeast(0L)
-        val maxExtend = availableSourceMs / 1000f / safeSpeed * ppsPx
+        val maxExtend = if (block.isLayer) {
+            Float.MAX_VALUE
+        } else {
+            val availableSourceMs = (block.sourceDurationMs - block.trimEndMs)
+                .coerceAtLeast(0L)
+            availableSourceMs / 1000f / safeSpeed * ppsPx
+        }
         rawPx.coerceIn(-maxShrink, maxExtend)
     }
 }

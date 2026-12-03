@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -24,18 +25,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
+import com.orbiter.core.model.Layer
 import com.orbiter.core.ui.theme.OrbiterPalette
 import kotlin.math.roundToInt
 
@@ -77,38 +82,53 @@ internal fun EditorOptionsPanel(
             .background(EditorStructureTokens.optionBackground)
             .testTag("editor.optionsPanel"),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .horizontalScroll(rememberScrollState()),
-        ) {
-            when (activeTool) {
-                EditorTool.MEDIA_BROWSER -> MediaBrowserColumns(onPickMedia = onPickMedia)
-                EditorTool.LAYER -> LayerBrowserColumns()
-                EditorTool.AUDIO -> AudioToolColumns(
-                    block = selectedBlock,
-                    onEvent = onEvent,
-                )
-                EditorTool.REC -> StubColumn(
-                    title = "Record voice",
-                    message = "Recording needs microphone permission.",
-                    action = "Enable microphone",
-                )
-                EditorTool.CAMCORDER -> StubColumn(
-                    title = "Camcorder",
-                    message = "Camcorder needs a camera to record.",
-                    action = "Enable camera",
-                )
-                EditorTool.CAMERA -> StubColumn(
-                    title = "Camera",
-                    message = "Camera needs a camera to take a photo.",
-                    action = "Enable camera",
-                )
-                null -> if (selectedBlock != null) {
-                    ClipOptionsColumns(
+        if (activeTool == EditorTool.LAYER) {
+            LayerSheet(
+                onEvent = onEvent,
+                onPickImage = onPickMedia,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                when (activeTool) {
+                    EditorTool.MEDIA_BROWSER -> MediaBrowserColumns(onPickMedia = onPickMedia)
+                    EditorTool.LAYER -> Unit
+                    EditorTool.AUDIO -> AudioToolColumns(
                         block = selectedBlock,
                         onEvent = onEvent,
                     )
+                    EditorTool.REC -> StubColumn(
+                        title = "Record voice",
+                        message = "Recording needs microphone permission.",
+                        action = "Enable microphone",
+                    )
+                    EditorTool.CAMCORDER -> StubColumn(
+                        title = "Camcorder",
+                        message = "Camcorder needs a camera to record.",
+                        action = "Enable camera",
+                    )
+                    EditorTool.CAMERA -> StubColumn(
+                        title = "Camera",
+                        message = "Camera needs a camera to take a photo.",
+                        action = "Enable camera",
+                    )
+                    null -> if (selectedBlock != null) {
+                        if (selectedBlock.isLayer) {
+                            LayerOptionsColumns(
+                                block = selectedBlock,
+                                onEvent = onEvent,
+                            )
+                        } else {
+                            ClipOptionsColumns(
+                                block = selectedBlock,
+                                onEvent = onEvent,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -160,25 +180,81 @@ private fun MediaBrowserColumns(onPickMedia: () -> Unit) {
 }
 
 @Composable
-private fun LayerBrowserColumns() {
-    PanelColumn(modifier = Modifier.testTag("editor.layer.kinds")) {
+private fun LayerOptionsColumns(
+    block: TimelineBlock,
+    onEvent: (EditorEvent) -> Unit,
+) {
+    PanelColumn(modifier = Modifier.testTag("editor.layer.options")) {
         Text(
             text = "Layer",
             color = OrbiterPalette.OnSurface,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
         )
-        listOf("Text", "Image", "Sticker", "Handwriting", "Effect", "Group").forEach { kind ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = kind,
+                text = "Duration",
                 color = OrbiterPalette.OnSurface,
                 fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${block.durationMs} ms",
+                color = OrbiterPalette.AccentMuted,
+                fontSize = 12.sp,
+            )
+        }
+        var duration by remember(block.id, block.durationMs) {
+            mutableFloatStateOf(block.durationMs.toFloat())
+        }
+        Slider(
+            value = duration,
+            valueRange = Layer.MIN_DURATION_MS.toFloat()..maxOf(15_000f, block.durationMs.toFloat(), 200f),
+            onValueChange = { duration = it },
+            onValueChangeFinished = {
+                onEvent(
+                    EditorEvent.SetLayerDuration(
+                        block.id,
+                        duration.roundToInt().toLong(),
+                    ),
+                )
+            },
+        )
+        if (block.style == TimelineStyle.TEXT) {
+            var text by remember(block.id, block.layerText) {
+                mutableStateOf(block.layerText)
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    onEvent(EditorEvent.SetLayerText(block.id, it))
+                },
+                singleLine = false,
+                textStyle = TextStyle(
+                    color = Color(block.layerColorArgb),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                cursorBrush = SolidColor(OrbiterPalette.Accent),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(40.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable { }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .background(OrbiterPalette.Surface)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .testTag("editor.layer.options.text"),
             )
+            LayerColorRow(
+                selected = block.layerColorArgb,
+                onSelect = { onEvent(EditorEvent.SetLayerColor(block.id, it)) },
+            )
+        }
+        TextButton(
+            onClick = { onEvent(EditorEvent.DeleteLayer(block.id)) },
+            modifier = Modifier.testTag("editor.layer.delete"),
+        ) {
+            Text(text = "Delete", color = OrbiterPalette.Accent, fontSize = 12.sp)
         }
     }
 }

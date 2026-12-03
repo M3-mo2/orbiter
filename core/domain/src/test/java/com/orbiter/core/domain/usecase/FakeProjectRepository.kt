@@ -28,7 +28,7 @@ class FakeProjectRepository : ProjectRepository {
             clips = clips.values.filter { it.projectId == projectId }
                 .sortedWith(compareBy(Clip::trackIndex, Clip::startMs)),
             layers = layers.values.filter { layer ->
-                clips[layer.clipId]?.projectId == projectId
+                layer.projectId == projectId || clips[layer.clipId]?.projectId == projectId
             },
         )
     }
@@ -40,7 +40,9 @@ class FakeProjectRepository : ProjectRepository {
     override suspend fun getClip(clipId: String): Clip? = clips[clipId]
 
     override suspend fun getLayers(projectId: String): List<Layer> =
-        layers.values.filter { layer -> clips[layer.clipId]?.projectId == projectId }
+        layers.values.filter { layer ->
+            layer.projectId == projectId || clips[layer.clipId]?.projectId == projectId
+        }
 
     override suspend fun insertProject(project: Project) {
         projects[project.id] = project
@@ -56,7 +58,7 @@ class FakeProjectRepository : ProjectRepository {
         projects.remove(projectId)
         val removedClips = clips.values.filter { it.projectId == projectId }.map { it.id }
         removedClips.forEach { clips.remove(it) }
-        layers.entries.removeAll { it.value.clipId in removedClips }
+        layers.entries.removeAll { it.value.clipId in removedClips || it.value.projectId == projectId }
         refresh()
     }
 

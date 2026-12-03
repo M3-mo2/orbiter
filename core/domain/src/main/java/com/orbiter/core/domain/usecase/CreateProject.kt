@@ -17,6 +17,7 @@ class CreateProject(
         imageFit: ImageFit = ImageFit.FIT,
         defaultPhotoDurationMs: Long = Project.DEFAULT_PHOTO_DURATION_MS,
         defaultTransitionMs: Long = Project.DEFAULT_TRANSITION_MS,
+        defaultLayerDurationMs: Long = Project.DEFAULT_LAYER_DURATION_MS,
     ): Project {
         val now = clock()
         val project = Project(
@@ -30,6 +31,7 @@ class CreateProject(
             defaultPhotoDurationMs = defaultPhotoDurationMs,
             defaultTransitionMs = defaultTransitionMs,
             imageFit = imageFit,
+            defaultLayerDurationMs = defaultLayerDurationMs,
         )
         repository.insertProject(project)
         return project

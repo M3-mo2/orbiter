@@ -16,10 +16,28 @@ data class LayerTransform(
 
 data class Layer(
     val id: String,
-    val clipId: String,
+    val clipId: String? = null,
     val kind: LayerKind,
     val transform: LayerTransform,
     val zIndex: Int,
     val startMs: Long,
     val endMs: Long,
-)
+    val projectId: String = "",
+    val text: String = "",
+    val colorArgb: Int = DEFAULT_COLOR_ARGB,
+    val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP,
+    val stickerShape: String? = null,
+    val contentUri: String? = null,
+) {
+    val durationMs: Long
+        get() = (endMs - startMs).coerceAtLeast(0L)
+
+    companion object {
+        /** A layer may never be trimmed shorter than this, in timeline milliseconds. */
+        const val MIN_DURATION_MS = 200L
+
+        /** White, matching the default colour of the reference's text layer. */
+        const val DEFAULT_COLOR_ARGB = 0xFFFFFFFF.toInt()
+        const val DEFAULT_FONT_SIZE_SP = 32f
+    }
+}

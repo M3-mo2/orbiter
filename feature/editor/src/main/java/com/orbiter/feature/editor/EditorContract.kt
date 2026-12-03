@@ -49,6 +49,11 @@ data class TimelineBlock(
     val opacity: Float = 1f,
     val transition: TransitionType? = null,
     val isLayer: Boolean = false,
+    val layerText: String = "",
+    val layerColorArgb: Int = 0xFFFFFFFF.toInt(),
+    val layerFontSizeSp: Float = 32f,
+    val layerStickerShape: String? = null,
+    val layerContentUri: String? = null,
 )
 
 data class TimelineTrack(
@@ -183,6 +188,21 @@ sealed interface EditorEvent {
     data object PlaybackEnded : EditorEvent
     data class SelectClip(val clipId: String?) : EditorEvent
     data class AddMedia(val uri: String) : EditorEvent
+    data class AddTextLayer(
+        val text: String,
+        val colorArgb: Int = 0xFFFFFFFF.toInt(),
+        val fontSizeSp: Float = 32f,
+    ) : EditorEvent
+    data class AddStickerLayer(
+        val shape: String,
+        val colorArgb: Int = 0xFFFFFFFF.toInt(),
+    ) : EditorEvent
+    data class AddHandwritingLayer(val contentUri: String) : EditorEvent
+    data class AddImageLayer(val uri: String) : EditorEvent
+    data class SetLayerText(val layerId: String, val text: String) : EditorEvent
+    data class SetLayerColor(val layerId: String, val colorArgb: Int) : EditorEvent
+    data class SetLayerDuration(val layerId: String, val durationMs: Long) : EditorEvent
+    data class DeleteLayer(val layerId: String) : EditorEvent
     data class TrimClip(
         val clipId: String,
         val startMs: Long,
@@ -229,38 +249,38 @@ internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrac
                     .map { it.toTimelineBlock(it.audioStyle()) },
             )
         }
-    val overlayLayers = layers
+    val overlayTracks = layers
         .filter { it.endMs > it.startMs }
         .sortedWith(compareBy<Layer> { it.startMs }.thenBy { it.zIndex })
-        .map { layer ->
-            TimelineBlock(
-                id = layer.id,
-                startMs = layer.startMs.coerceAtLeast(0L),
-                durationMs = (layer.endMs - layer.startMs).coerceAtLeast(0L),
-                trimStartMs = layer.startMs.coerceAtLeast(0L),
-                trimEndMs = layer.endMs.coerceAtLeast(0L),
-                sourceDurationMs = layer.endMs.coerceAtLeast(layer.startMs),
-                speed = 1f,
-                title = layer.kind.label(),
-                style = layer.kind.timelineStyle(),
-                editable = true,
-                isLayer = true,
-            )
-        }
+        .map { it.toLayerTrack() }
 
     return buildList {
         add(TimelineTrack(key = "video", style = TimelineStyle.VIDEO, blocks = video))
         addAll(audioTracks)
-        overlayLayers.forEach { layerBlock ->
-            add(
-                TimelineTrack(
-                    key = "layer-${layerBlock.id}",
-                    style = layerBlock.style,
-                    blocks = listOf(layerBlock),
-                ),
-            )
-        }
+        addAll(overlayTracks)
     }
+}
+
+internal fun Layer.toLayerTrack(): TimelineTrack {
+    val block = TimelineBlock(
+        id = id,
+        startMs = startMs.coerceAtLeast(0L),
+        durationMs = durationMs.coerceAtLeast(0L),
+        trimStartMs = startMs.coerceAtLeast(0L),
+        trimEndMs = endMs.coerceAtLeast(startMs),
+        sourceDurationMs = endMs.coerceAtLeast(startMs),
+        speed = 1f,
+        title = if (kind == LayerKind.TEXT && text.isNotBlank()) text else kind.label(),
+        style = kind.timelineStyle(),
+        editable = true,
+        isLayer = true,
+        layerText = text,
+        layerColorArgb = colorArgb,
+        layerFontSizeSp = fontSizeSp,
+        layerStickerShape = stickerShape,
+        layerContentUri = contentUri,
+    )
+    return TimelineTrack(key = "layer-$id", style = block.style, blocks = listOf(block))
 }
 
 private fun LayerKind.timelineStyle(): TimelineStyle = when (this) {

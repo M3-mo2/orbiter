@@ -1,0 +1,147 @@
+package com.orbiter.feature.editor
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.platform.ComposeView
+import androidx.media3.common.util.UnstableApi
+import com.orbiter.core.model.BlendMode
+import com.orbiter.core.model.EffectSpec
+import com.orbiter.core.model.EffectType
+import com.orbiter.core.model.TransitionType
+import com.orbiter.core.ui.theme.OrbiterTheme
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Writes PNGs of the editor so the UI can be looked at rather than described.
+ *
+ * `captureToImage` does not work here: it waits for a real window redraw, which Robolectric
+ * never performs. So the Compose tree is composed into a `ComposeView`, measured and laid out
+ * at a phone's landscape size, and drawn onto a Bitmap with `View.draw(Canvas)`. In
+ * `GraphicsMode.NATIVE` that goes through real Skia, so the pixels are the real ones.
+ */
+@OptIn(UnstableApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [33], qualifiers = "w800dp-h400dp-land-xhdpi")
+class ScreenshotTest {
+
+    private val outDir = File("build/screenshots").apply { mkdirs() }
+
+    /** 800x400 dp at xhdpi is 1600x800 px, a typical landscape phone. */
+    private val widthPx = 1600
+    private val heightPx = 800
+
+    private fun render(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val view = ComposeView(activity).apply { setContent { OrbiterTheme { content() } } }
+        activity.setContentView(view)
+
+        view.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(widthPx, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(heightPx, android.view.View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, widthPx, heightPx)
+        // One composition pass is not enough for a screen with animations and lazy content.
+        repeat(3) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            view.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(widthPx, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(heightPx, android.view.View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, widthPx, heightPx)
+        }
+
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val file = File(outDir, "$name.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("SCREENSHOT ${file.absolutePath} ${bitmap.width}x${bitmap.height}")
+    }
+
+    private fun clip(
+        id: String,
+        style: TimelineStyle,
+        startMs: Long = 0L,
+        effect: EffectSpec? = null,
+        blend: BlendMode = BlendMode.NORMAL,
+        transition: TransitionType? = null,
+    ) = TimelineBlock(
+        id = id,
+        startMs = startMs,
+        durationMs = 4_000L,
+        trimStartMs = 0L,
+        trimEndMs = 4_000L,
+        sourceDurationMs = 4_000L,
+        speed = 1f,
+        title = id,
+        style = style,
+        editable = true,
+        sourceUri = "file:///$id.mp4",
+        effect = effect,
+        blend = blend,
+        transition = transition,
+    )
+
+    @Test
+    fun `editor with a project loaded`() {
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Travel 2026",
+            tracks = listOf(
+                TimelineTrack(
+                    key = "video",
+                    style = TimelineStyle.VIDEO,
+                    blocks = listOf(
+                        clip("a", TimelineStyle.VIDEO, 0L, effect = EffectSpec(EffectType.BLUR_GAUSSIAN, 0.5f)),
+                        clip("b", TimelineStyle.VIDEO, 4_000L, blend = BlendMode.SCREEN, transition = TransitionType.CROSSFADE),
+                        clip("c", TimelineStyle.VIDEO, 8_000L),
+                    ),
+                ),
+                TimelineTrack(
+                    key = "audio-1",
+                    style = TimelineStyle.AUDIO_MUSIC,
+                    blocks = listOf(clip("music", TimelineStyle.AUDIO_MUSIC, 0L)),
+                ),
+                TimelineTrack(
+                    key = "layer",
+                    style = TimelineStyle.TEXT,
+                    blocks = listOf(clip("title", TimelineStyle.TEXT, 1_000L)),
+                ),
+            ),
+            totalDurationMs = 12_000L,
+            compositionDurationMs = 12_000L,
+            playheadMs = 5_000L,
+            selectedClipId = "b",
+        )
+        render("editor-loaded") {
+            EditorScreen(
+                uiState = state,
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
+
+    @Test
+    fun `editor when empty`() {
+        render("editor-empty") {
+            EditorScreen(
+                uiState = EditorUiState(isLoading = false, projectName = "Untitled"),
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
+}

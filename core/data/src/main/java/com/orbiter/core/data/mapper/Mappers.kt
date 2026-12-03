@@ -29,6 +29,7 @@ fun ProjectEntity.toModel(): Project = Project(
     defaultPhotoDurationMs = defaultPhotoDurationMs,
     defaultTransitionMs = defaultTransitionMs,
     imageFit = imageFit.toImageFit(),
+    defaultLayerDurationMs = defaultLayerDurationMs,
 )
 
 fun Project.toEntity(): ProjectEntity = ProjectEntity(
@@ -42,6 +43,7 @@ fun Project.toEntity(): ProjectEntity = ProjectEntity(
     defaultPhotoDurationMs = defaultPhotoDurationMs,
     defaultTransitionMs = defaultTransitionMs,
     imageFit = imageFit.name,
+    defaultLayerDurationMs = defaultLayerDurationMs,
 )
 
 fun ClipEntity.toModel(): Clip = Clip(
@@ -92,6 +94,7 @@ fun Clip.toEntity(): ClipEntity = ClipEntity(
 
 fun LayerEntity.toModel(): Layer = Layer(
     id = id,
+    projectId = projectId.orEmpty(),
     clipId = clipId,
     kind = kind.toLayerKind(),
     transform = LayerTransform(
@@ -103,10 +106,16 @@ fun LayerEntity.toModel(): Layer = Layer(
     zIndex = zIndex,
     startMs = startMs,
     endMs = endMs,
+    text = text,
+    colorArgb = colorArgb,
+    fontSizeSp = fontSizeSp,
+    stickerShape = stickerShape,
+    contentUri = contentUri,
 )
 
 fun Layer.toEntity(): LayerEntity = LayerEntity(
     id = id,
+    projectId = projectId.takeIf { it.isNotBlank() },
     clipId = clipId,
     kind = kind.name,
     x = transform.x,
@@ -116,6 +125,11 @@ fun Layer.toEntity(): LayerEntity = LayerEntity(
     zIndex = zIndex,
     startMs = startMs,
     endMs = endMs,
+    text = text,
+    colorArgb = colorArgb,
+    fontSizeSp = fontSizeSp,
+    stickerShape = stickerShape,
+    contentUri = contentUri,
 )
 
 fun AudioSettingsEntity.toModel(): AudioSettings = AudioSettings(

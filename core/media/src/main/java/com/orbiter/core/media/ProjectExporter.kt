@@ -11,10 +11,11 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.media3.common.Effect
-import androidx.media3.common.Effects
 import androidx.media3.common.MediaItem
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
@@ -83,7 +84,7 @@ internal fun buildExportComposition(
 }
 
 internal fun presentationFor(aspectRatio: AspectRatio): Presentation =
-    Presentation.createForAspectRatio(aspectRatio.value, Presentation.SCALE_TO_FIT)
+    Presentation.createForAspectRatio(aspectRatio.value, Presentation.LAYOUT_SCALE_TO_FIT)
 
 /**
  * Names the temporary export files. The counter is process-wide and monotonic, so two
@@ -137,7 +138,7 @@ private class TransformerExportEngine(
     context: Context,
     private val callbacks: ExportCallbacks,
 ) : ExportEngine {
-    private val progressHolder = Transformer.ProgressHolder()
+    private val progressHolder = ProgressHolder()
     private val transformer = Transformer.Builder(context)
         .setListener(
             object : Transformer.Listener {
@@ -245,7 +246,7 @@ class ProjectExporter internal constructor(
                     override fun run() {
                         val runningEngine = run.engine
                         if (run.finished.get() || runningEngine == null) return
-                        run.onState(ExportState.Progress(runningEngine.currentProgress()))
+                        onState(ExportState.Progress(runningEngine.currentProgress()))
                         if (!run.finished.get()) handler.postDelayed(this, PROGRESS_INTERVAL_MS)
                     }
                 }
