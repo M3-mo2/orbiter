@@ -9,7 +9,7 @@ A clean-room Android video editor that follows the product surface documented in
 |---|---|---|
 | M1 — buildable skeleton | Verified | Multi-module Gradle build, Compose theme, Hilt, Room and Media3 wired. |
 | M2 — project model and persistence | Verified (build/tests) | Immutable model, Room schema with exported schema and repository round-trip tests. Home is an animated dashboard with a menu row, a primary action card and horizontally scrolling Recent/Projects sections; create/rename/duplicate/delete are wired. |
-| M3 — the editor screen | Implemented, awaiting CI | MVI editor with preview, transport, single-surface timeline (continuous scroll, centred-playhead scrubbing, pinch zoom, trim handles), reference-timed motion, tool tray and photo picker. Device rendering UNVERIFIED. |
+| M3 — the editor screen | Implemented, awaiting CI | MVI editor with the reference's panel stack: 16:9 preview, 212dp options tray in 190dp columns, 46dp tool bar and a single-surface timeline (continuous scroll, centred-playhead scrubbing, pinch zoom, trim handles). Device rendering UNVERIFIED. |
 | M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
 | M6 — audio | Implemented, awaiting CI | Per-clip volume, fade-in/out and mute persisted in Room; waveform extraction and timeline drawing; one audio sheet for both Audio and Volume. Device audio and real-file waveform extraction UNVERIFIED. |
 | Timeline rebuild | Implemented, awaiting CI | Filmstrip thumbnails, one row per overlay layer, editable layer blocks, drawn transition markers and momentum scrolling. Device frame decoding and touch fling UNVERIFIED. |
@@ -21,9 +21,8 @@ A clean-room Android video editor that follows the product surface documented in
   immutable state plus callbacks.
 - **Top bar** — back, an inline editable project name, undo/redo (clip-level history) and
   an Export button (export pipeline lands in M7).
-- **Preview surface** — a 16:9 black frame placeholder with a centred play/pause control.
-- **Transport row** — `mm:ss.SS` playhead / total time, skip-to-start, play/pause,
-  contextual delete for the selected clip, and a fullscreen toggle.
+- **Preview surface** — a 16:9 frame on the reference's `#282A34` preview background,
+  with a centred play/pause control and the playhead time.
 - **Timeline** — one `TimelineCanvas`, not a list of clip views. A single `Canvas` inside
   one `pointerInput` draws, in order, the alternating row backgrounds, clip bodies, clip
   content (filmstrip thumbnails / waveforms), transition markers, trim handles, playhead
@@ -37,16 +36,20 @@ A clean-room Android video editor that follows the product surface documented in
   than the viewport the playhead stays centred and the content moves under it; pinch zoom
   (20–400 px/s) keeps that same playhead anchor. The audit behind this is
   `docs/analysis/parity.md`.
-- **Motion** — the tool tray and the tool options sheet use the reference's 350ms
-  decelerating bottom slide; destination changes slide over 400ms; selected clip handles
-  fade in over 200ms. The timing constants are in `EditorMotion`, mirrored by the module's
-  own `res/anim` and `res/animator` resources.
+- **Options tray and motion** — the options panel is a 212dp-tall row of 190dp columns
+  that slides up over 350ms on the reference's decelerate curve while the timeline fades
+  beneath it. Closing it gives the 212dp back to the timeline. Destination changes slide
+  over 400ms and selected clip handles fade in over 200ms. The timing constants are in
+  `EditorMotion`, mirrored by the module's own `res/anim` and `res/animator` resources.
 - **Rotation** — the editor resets its orientation to sensor landscape only while the
   editor destination is on screen; the dashboard keeps following the device. Editor
   viewport state (playhead, selection, zoom) is also kept in `SavedStateHandle`.
-- **Tool tray** — Media, Layer, Text, Audio, Effects, Transition, Speed, Volume and Crop,
-  each wired to a callback. Media opens the system photo picker and inserts the chosen
-  clip at the playhead; the timeline scrolls the new clip into view.
+- **Tool bar** — the reference's six primary tools, each an icon over an 11sp label:
+  Media Browser, Layer, Audio, REC, Camcorder and Camera. Media Browser opens the ten
+  reference categories (Albums, Artists, Music, Folders, Recorded, SFX, Songs, Genres,
+  Short Music, Theme Music) and can launch the system photo picker; REC, Camcorder and
+  Camera explain their microphone/camera requirement as stubs. Effect, Transition, Speed,
+  Crop and Mix live inside the options tray for the selected clip.
 - Deleting a selected clip ripples the later clips on its track left, closing the gap.
 - `:core:domain` gained a tested `DeleteClip` use case. `:core:data` is unchanged.
 
@@ -68,12 +71,13 @@ A clean-room Android video editor that follows the product surface documented in
 
 ### Editor layout (for a human to check without a build)
 
-On a portrait phone the screen is, top to bottom: a 56dp dark top bar; a wide 16:9 black
-preview (the largest element) with a round play button in the middle; a 48dp transport
-strip; the timeline filling the remaining height with a ruler, a video track, and any
-audio/text tracks below it; and a horizontally scrolling icon-and-label tool tray along
-the bottom. Everything uses the dark palette from `SPEC.md` — no purple theme, no
-default Material blue.
+On a portrait phone the screen is, top to bottom: a 56dp dark top bar; a wide 16:9
+preview (the largest element) with a round play button in the middle; the 212dp options
+tray when a tool or clip is open, otherwise hidden; the 46dp tool bar with six
+icon-and-label actions; and the timeline filling the remaining height with a ruler, a
+video track, and any audio/text tracks below it. Opening the tray shortens the timeline
+and dims it; closing it returns the timeline to full height. Everything uses the dark
+palette from `SPEC.md` — no purple theme, no default Material blue.
 
 ## What works in M6
 
@@ -85,8 +89,9 @@ default Material blue.
 - `TimelineCanvas` decodes only visible audio clips, remembers the peaks by uri, and draws
   them in the music/voice colour. Loading clips keep a flat centre line. Muted clips draw
   at 40% with an "M" badge, and fade regions are triangles sized by fade / duration.
-- The Audio and Volume tools open one sheet with volume (0–200%), fade-in/out (0–5000 ms)
-  and a mute switch. Sliders commit once per gesture so each change is one undo entry.
+- The Audio tool and the selected clip's Mix column show volume (0–200%), fade-in/out
+  (0–5000 ms) and a mute switch. Sliders commit once per gesture so each change is one
+  undo entry.
 - Playback applies per-clip gain with a Media3 `AudioProcessor` and the fade envelope as a
   `player.volume` ramp from the existing frame tick.
 
@@ -127,6 +132,8 @@ The supplied JDK in this environment is headless and has no `jlink`; the bundled
   aspect-ratio families.
 - `TimelineTokensTest`: every timeline dp/sp value and colour equals the measured
   reference table in `docs/analysis/timeline.md`.
+- `EditorStructureTest`: the six-tool row order, the ten Media Browser categories, the
+  five selected-clip options and the timeline-height change when the tray closes.
 
 ### UNVERIFIED
 
@@ -149,8 +156,8 @@ following runtime behaviours are **UNVERIFIED**:
   this environment and are **UNVERIFIED**.
 - The transition marker's tap target and the overlay-layer drag between rows need a touch
   device and are **UNVERIFIED**.
-- The 350ms bottom slide of the tool tray and options sheet, the 400ms destination slide
-  into the editor, and the tool-sheet overlay on a device.
+- The 350ms options-tray slide and timeline fade, the 400ms destination slide into the
+  editor, and the recording/camera stubs on a device.
 - Rotating the device on the dashboard and inside the editor, including the landscape-only
   editor orientation and `SavedStateHandle` restoration after process death.
 - Compose animation/preview of the timeline at different pixel densities.

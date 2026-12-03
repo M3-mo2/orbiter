@@ -98,16 +98,43 @@ data class EditorUiState(
     }
 }
 
+/**
+ * The six primary tools from the reference's editor action bar. The enum order is the
+ * on-screen order: Media Browser, Layer, Audio, REC, Camcorder, Camera.
+ */
 enum class EditorTool(val label: String) {
-    MEDIA("Media"),
+    MEDIA_BROWSER("Media Browser"),
     LAYER("Layer"),
-    TEXT("Text"),
     AUDIO("Audio"),
-    EFFECTS("Effects"),
+    REC("REC"),
+    CAMCORDER("Camcorder"),
+    CAMERA("Camera"),
+}
+
+/** The reference's media browser categories, in the order its tab strip shows them. */
+enum class MediaCategory(val label: String) {
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    MUSIC("Music"),
+    FOLDERS("Folders"),
+    RECORDED("Recorded"),
+    SFX("SFX"),
+    SONGS("Songs"),
+    GENRES("Genres"),
+    SHORT_MUSIC("Short Music"),
+    THEME_MUSIC("Theme Music"),
+}
+
+/**
+ * The clip actions that live inside the options panel. They are not primary tools;
+ * they apply to whatever clip is selected.
+ */
+enum class ClipOption(val label: String) {
+    EFFECT("Effect"),
     TRANSITION("Transition"),
     SPEED("Speed"),
-    VOLUME("Volume"),
     CROP("Crop"),
+    MIX("Mix"),
 }
 
 sealed interface EditorEvent {
@@ -149,6 +176,7 @@ sealed interface EditorEvent {
     data class ApplyClipEffect(val clipId: String, val effect: EffectSpec?) : EditorEvent
     data class SetClipBlend(val clipId: String, val blend: BlendMode) : EditorEvent
     data class SetClipOpacity(val clipId: String, val opacity: Float) : EditorEvent
+    data class SetClipSpeed(val clipId: String, val speed: Float) : EditorEvent
     data class SetClipVolume(val clipId: String, val volumePercent: Int) : EditorEvent
     data class SetClipFadeIn(val clipId: String, val fadeInMs: Long) : EditorEvent
     data class SetClipFadeOut(val clipId: String, val fadeOutMs: Long) : EditorEvent
