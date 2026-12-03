@@ -12,4 +12,7 @@ data class ProjectEntity(
     val durationMs: Long,
     val aspectRatio: String,
     val clipCount: Int,
+    val defaultPhotoDurationMs: Long,
+    val defaultTransitionMs: Long,
+    val imageFit: String,
 )

@@ -8,4 +8,12 @@ data class Project(
     val durationMs: Long,
     val aspectRatio: AspectRatio,
     val clipCount: Int,
-)
+    val defaultPhotoDurationMs: Long = DEFAULT_PHOTO_DURATION_MS,
+    val defaultTransitionMs: Long = DEFAULT_TRANSITION_MS,
+    val imageFit: ImageFit = ImageFit.FIT,
+) {
+    companion object {
+        const val DEFAULT_PHOTO_DURATION_MS = 3_000L
+        const val DEFAULT_TRANSITION_MS = 700L
+    }
+}

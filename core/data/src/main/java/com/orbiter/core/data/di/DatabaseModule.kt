@@ -22,7 +22,11 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): OrbiterDatabase =
         Room.databaseBuilder(context, OrbiterDatabase::class.java, OrbiterDatabase.NAME)
-            .addMigrations(OrbiterDatabase.MIGRATION_1_2, OrbiterDatabase.MIGRATION_2_3)
+            .addMigrations(
+                OrbiterDatabase.MIGRATION_1_2,
+                OrbiterDatabase.MIGRATION_2_3,
+                OrbiterDatabase.MIGRATION_3_4,
+            )
             .build()
 
     @Provides

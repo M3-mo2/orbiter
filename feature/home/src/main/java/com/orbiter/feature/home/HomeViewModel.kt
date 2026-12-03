@@ -38,7 +38,7 @@ class HomeViewModel @Inject constructor(
 
     fun onEvent(event: HomeEvent) {
         when (event) {
-            HomeEvent.NewProject -> newProject()
+            HomeEvent.NewProject -> Unit
             is HomeEvent.OpenProject -> _uiState.update {
                 it.copy(navigateToProjectId = event.projectId)
             }
@@ -65,18 +65,17 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun newProject() {
-        viewModelScope.launch {
-            val project = createProject(nextProjectName(_uiState.value.projects))
-            _uiState.update { it.copy(navigateToProjectId = project.id) }
-        }
-    }
-
     private fun duplicateProject(projectId: String) {
         viewModelScope.launch {
             val source = repository.getProject(projectId)
             if (source != null) {
-                createProject(copyName(source.name, _uiState.value.projects), source.aspectRatio)
+                createProject(
+                    name = copyName(source.name, _uiState.value.projects),
+                    aspectRatio = source.aspectRatio,
+                    imageFit = source.imageFit,
+                    defaultPhotoDurationMs = source.defaultPhotoDurationMs,
+                    defaultTransitionMs = source.defaultTransitionMs,
+                )
             }
             _uiState.update { it.copy(dialog = null) }
         }
@@ -107,14 +106,5 @@ class HomeViewModel @Inject constructor(
             index++
         }
         return candidate
-    }
-
-    private fun nextProjectName(projects: List<Project>): String {
-        val used = projects.mapTo(mutableSetOf()) { it.name }
-        var index = projects.size + 1
-        while ("Project $index" in used) {
-            index++
-        }
-        return "Project $index"
     }
 }

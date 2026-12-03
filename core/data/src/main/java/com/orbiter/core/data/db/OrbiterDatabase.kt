@@ -23,7 +23,7 @@ import com.orbiter.core.data.db.entity.ProjectEntity
         AudioSettingsEntity::class,
         EffectEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class OrbiterDatabase : RoomDatabase() {
@@ -59,6 +59,24 @@ abstract class OrbiterDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE clips ADD COLUMN fadeInMs INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE clips ADD COLUMN fadeOutMs INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE clips ADD COLUMN isMuted INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        @JvmField
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE projects ADD COLUMN defaultPhotoDurationMs " +
+                        "INTEGER NOT NULL DEFAULT 3000",
+                )
+                db.execSQL(
+                    "ALTER TABLE projects ADD COLUMN defaultTransitionMs " +
+                        "INTEGER NOT NULL DEFAULT 700",
+                )
+                db.execSQL(
+                    "ALTER TABLE projects ADD COLUMN imageFit " +
+                        "TEXT NOT NULL DEFAULT 'FIT'",
+                )
             }
         }
     }

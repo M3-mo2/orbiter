@@ -11,6 +11,7 @@ import com.orbiter.core.model.AudioSettings
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.EffectType
+import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.LayerTransform
@@ -191,6 +192,9 @@ class ProjectRepositoryImplTest {
         durationMs = 9_000L,
         aspectRatio = AspectRatio.RATIO_16_9,
         clipCount = 1,
+        defaultPhotoDurationMs = 4_200L,
+        defaultTransitionMs = 900L,
+        imageFit = ImageFit.RANDOM,
     )
 
     private fun clip(id: String, projectId: String) = Clip(

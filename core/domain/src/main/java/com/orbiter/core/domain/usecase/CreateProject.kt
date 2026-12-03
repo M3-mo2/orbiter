@@ -2,6 +2,7 @@ package com.orbiter.core.domain.usecase
 
 import com.orbiter.core.domain.repository.ProjectRepository
 import com.orbiter.core.model.AspectRatio
+import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.Project
 import java.util.UUID
 
@@ -13,6 +14,9 @@ class CreateProject(
     suspend operator fun invoke(
         name: String,
         aspectRatio: AspectRatio = AspectRatio.RATIO_16_9,
+        imageFit: ImageFit = ImageFit.FIT,
+        defaultPhotoDurationMs: Long = Project.DEFAULT_PHOTO_DURATION_MS,
+        defaultTransitionMs: Long = Project.DEFAULT_TRANSITION_MS,
     ): Project {
         val now = clock()
         val project = Project(
@@ -23,6 +27,9 @@ class CreateProject(
             durationMs = 0L,
             aspectRatio = aspectRatio,
             clipCount = 0,
+            defaultPhotoDurationMs = defaultPhotoDurationMs,
+            defaultTransitionMs = defaultTransitionMs,
+            imageFit = imageFit,
         )
         repository.insertProject(project)
         return project

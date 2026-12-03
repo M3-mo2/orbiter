@@ -20,8 +20,13 @@ import androidx.compose.ui.Modifier
 import com.orbiter.core.ui.theme.OrbiterTheme
 import com.orbiter.feature.editor.EditorMotion
 import com.orbiter.feature.editor.EditorRoute
+import com.orbiter.feature.home.CreateProjectRoute
 import com.orbiter.feature.home.HomeRoute
 import dagger.hilt.android.AndroidEntryPoint
+
+private const val DESTINATION_HOME = "home"
+private const val DESTINATION_CREATE = "create"
+private const val DESTINATION_EDITOR = "editor"
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -31,13 +36,21 @@ class MainActivity : ComponentActivity() {
             OrbiterTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var openProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+                    var showCreateProject by rememberSaveable { mutableStateOf(false) }
+                    var autoOpenMediaPicker by rememberSaveable { mutableStateOf(false) }
+
+                    val destination = when {
+                        openProjectId != null -> DESTINATION_EDITOR
+                        showCreateProject -> DESTINATION_CREATE
+                        else -> DESTINATION_HOME
+                    }
 
                     // fui_slide_in_right.xml / slide_in_right.xml: a 400 ms destination
                     // slide, not a hard composable swap.
                     AnimatedContent(
-                        targetState = openProjectId,
+                        targetState = destination,
                         transitionSpec = {
-                            val opening = targetState != null
+                            val opening = targetState != DESTINATION_HOME
                             if (opening) {
                                 (slideInHorizontally(
                                     animationSpec = tween(
@@ -80,14 +93,38 @@ class MainActivity : ComponentActivity() {
                                 ))
                             }
                         },
-                        label = "editor-destination",
-                    ) { projectId ->
-                        if (projectId == null) {
-                            HomeRoute(onOpenProject = { openProjectId = it })
-                        } else {
-                            EditorRoute(
-                                projectId = projectId,
-                                onBack = { openProjectId = null },
+                        label = "destination",
+                    ) { current ->
+                        when (current) {
+                            DESTINATION_CREATE -> CreateProjectRoute(
+                                onClose = { showCreateProject = false },
+                                onCreated = { projectId ->
+                                    showCreateProject = false
+                                    autoOpenMediaPicker = true
+                                    openProjectId = projectId
+                                },
+                            )
+
+                            DESTINATION_EDITOR -> {
+                                val projectId = openProjectId
+                                if (projectId != null) {
+                                    EditorRoute(
+                                        projectId = projectId,
+                                        onBack = {
+                                            autoOpenMediaPicker = false
+                                            openProjectId = null
+                                        },
+                                        autoOpenMediaPicker = autoOpenMediaPicker,
+                                    )
+                                }
+                            }
+
+                            else -> HomeRoute(
+                                onOpenProject = { projectId ->
+                                    autoOpenMediaPicker = false
+                                    openProjectId = projectId
+                                },
+                                onNewProject = { showCreateProject = true },
                             )
                         }
                     }

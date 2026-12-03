@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -95,6 +97,7 @@ fun EditorRoute(
     projectId: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    autoOpenMediaPicker: Boolean = false,
     viewModel: EditorViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(projectId) {
@@ -119,6 +122,16 @@ fun EditorRoute(
     ) { uri ->
         if (uri != null) {
             viewModel.onEvent(EditorEvent.AddMedia(uri.toString()))
+        }
+    }
+
+    var autoPickLaunched by rememberSaveable(projectId) { mutableStateOf(false) }
+    LaunchedEffect(projectId, autoOpenMediaPicker) {
+        if (autoOpenMediaPicker && !autoPickLaunched) {
+            autoPickLaunched = true
+            mediaPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+            )
         }
     }
 
@@ -292,6 +305,15 @@ fun EditorScreen(
             }
         }
 
+        if (!uiState.isLoading && uiState.tracks.all { it.blocks.isEmpty() }) {
+            EmptyEditorOffer(
+                onPickMedia = onPickMedia,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp),
+            )
+        }
+
         // The tool tray is the bottom bar; a tool's options are a bottom sheet over it.
         // Both use the reference's 350 ms decelerating bottom motion.
         AnimatedVisibility(
@@ -310,6 +332,43 @@ fun EditorScreen(
                 onEvent = onEvent,
                 onClose = { activeTool = null },
             )
+        }
+    }
+}
+
+@Composable
+private fun EmptyEditorOffer(
+    onPickMedia: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(OrbiterPalette.Surface)
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "Add media to start editing",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = OrbiterPalette.OnSurface,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Photos and videos you add appear on the timeline.",
+            fontSize = 12.sp,
+            color = OrbiterPalette.Muted,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Button(
+            onClick = onPickMedia,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = OrbiterPalette.Accent,
+                contentColor = OrbiterPalette.OnAccent,
+            ),
+        ) {
+            Text(text = "Add media")
         }
     }
 }

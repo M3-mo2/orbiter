@@ -90,6 +90,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeRoute(
     onOpenProject: (String) -> Unit,
+    onNewProject: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -105,7 +106,13 @@ fun HomeRoute(
 
     HomeScreen(
         uiState = uiState,
-        onEvent = viewModel::onEvent,
+        onEvent = { event ->
+            if (event == HomeEvent.NewProject) {
+                onNewProject()
+            } else {
+                viewModel.onEvent(event)
+            }
+        },
         modifier = modifier,
     )
 }

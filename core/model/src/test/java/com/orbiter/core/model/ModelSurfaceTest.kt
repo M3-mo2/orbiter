@@ -63,8 +63,15 @@ class ModelSurfaceTest {
                 AspectRatio.RATIO_9_16,
                 AspectRatio.RATIO_1_1,
                 AspectRatio.RATIO_4_3,
+                AspectRatio.RATIO_3_4,
+                AspectRatio.RATIO_4_5,
+                AspectRatio.RATIO_2_35_1,
             ),
             AspectRatio.entries.toSet(),
+        )
+        assertEquals(
+            setOf(ImageFit.FIT, ImageFit.FILL, ImageFit.RANDOM),
+            ImageFit.entries.toSet(),
         )
     }
 }

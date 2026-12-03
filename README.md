@@ -13,6 +13,7 @@ A clean-room Android video editor that follows the product surface documented in
 | M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
 | M6 — audio | Implemented, awaiting CI | Per-clip volume, fade-in/out and mute persisted in Room; waveform extraction and timeline drawing; one audio sheet for both Audio and Volume. Device audio and real-file waveform extraction UNVERIFIED. |
 | Timeline rebuild | Implemented, awaiting CI | Filmstrip thumbnails, one row per overlay layer, editable layer blocks, drawn transition markers and momentum scrolling. Device frame decoding and touch fling UNVERIFIED. |
+| Create-project screen | Implemented, awaiting CI | Full-screen name/ratio/crop/duration form with a live ratio preview; creating opens the editor and offers the media picker. Device visuals and picker launch UNVERIFIED. |
 
 ## What works in M3
 
@@ -106,6 +107,18 @@ default Material blue.
   tab. Boundaries without a transition stay undecorated.
 - A pan that ends with velocity continues under an `Animatable` exponential decay instead
   of stopping dead. Row height remains 36 dp with no gutters.
+
+## What works in the create-project screen
+
+- New project no longer creates an unnamed timeline on a tap. The primary card and the
+  menu row open a full screen with the reference's seven aspect ratios, a live preview
+  frame, and an Advanced section (crop mode, photo length, transition length).
+- `Project` gained `defaultPhotoDurationMs`, `defaultTransitionMs` and `imageFit`
+  (`ImageFit.FIT|FILL|RANDOM`), persisted through a non-destructive `3 -> 4` Room
+  migration and exported as schema `4.json`.
+- Blank names fall back to a generated title. Creating a project navigates into the editor
+  and launches the system photo picker on the first frame; an editor with no clips shows
+  an add-media offer rather than an empty timeline.
 
 ## Verification
 

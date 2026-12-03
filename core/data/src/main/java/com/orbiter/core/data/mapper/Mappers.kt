@@ -11,6 +11,7 @@ import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.EffectType
+import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.LayerTransform
@@ -25,6 +26,9 @@ fun ProjectEntity.toModel(): Project = Project(
     durationMs = durationMs,
     aspectRatio = aspectRatio.toAspectRatio(),
     clipCount = clipCount,
+    defaultPhotoDurationMs = defaultPhotoDurationMs,
+    defaultTransitionMs = defaultTransitionMs,
+    imageFit = imageFit.toImageFit(),
 )
 
 fun Project.toEntity(): ProjectEntity = ProjectEntity(
@@ -35,6 +39,9 @@ fun Project.toEntity(): ProjectEntity = ProjectEntity(
     durationMs = durationMs,
     aspectRatio = aspectRatio.name,
     clipCount = clipCount,
+    defaultPhotoDurationMs = defaultPhotoDurationMs,
+    defaultTransitionMs = defaultTransitionMs,
+    imageFit = imageFit.name,
 )
 
 fun ClipEntity.toModel(): Clip = Clip(
@@ -144,6 +151,9 @@ fun EffectSpec.toEntity(id: String, clipId: String): EffectEntity = EffectEntity
 
 private fun String.toAspectRatio(): AspectRatio =
     AspectRatio.entries.firstOrNull { it.name == this } ?: AspectRatio.RATIO_16_9
+
+private fun String.toImageFit(): ImageFit =
+    ImageFit.entries.firstOrNull { it.name == this } ?: ImageFit.FIT
 
 private fun String.toLayerKind(): LayerKind =
     LayerKind.entries.firstOrNull { it.name == this } ?: LayerKind.TEXT
