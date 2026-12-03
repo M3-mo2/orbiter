@@ -104,7 +104,13 @@ class ProjectRepositoryImplTest {
         repository.insertClip(clip)
         repository.insertLayer(layer)
 
-        val movedClip = clip.copy(startMs = 2_500L, volumePercent = 70)
+        val movedClip = clip.copy(
+            startMs = 2_500L,
+            volumePercent = 70,
+            fadeInMs = 500L,
+            fadeOutMs = 750L,
+            isMuted = true,
+        )
         val movedLayer = layer.copy(
             transform = layer.transform.copy(x = 0.4f, scale = 1.5f),
             zIndex = 4,

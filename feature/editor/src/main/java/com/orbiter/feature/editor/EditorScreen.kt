@@ -80,7 +80,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.orbiter.core.ui.theme.OrbiterPalette
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import com.orbiter.core.media.ClipAudioInfo
+import com.orbiter.core.media.GainAudioProcessor
 import com.orbiter.core.media.TimelinePlaylistFactory
+import com.orbiter.core.media.fadeMultiplier
+import com.orbiter.core.model.Clip
 import com.orbiter.feature.editor.timeline.TimelineCanvas
 import java.util.Locale
 
@@ -146,8 +150,9 @@ fun EditorScreen(
     activeTool?.let { lastTool = it }
 
     val context = LocalContext.current
+    val gainProcessor = remember { GainAudioProcessor() }
     val player = remember {
-        TimelinePlaylistFactory().previewPlayer(context)
+        TimelinePlaylistFactory().previewPlayer(context, gainProcessor)
     }
 
     DisposableEffect(player) {
@@ -182,18 +187,22 @@ fun EditorScreen(
         player.setMediaItems(uiState.playlist)
         player.prepare()
         player.seekTo(uiState.playheadMs)
+        applyPreviewVolume(player, gainProcessor, uiState.playheadMs)
     }
 
     LaunchedEffect(uiState.seekRequest) {
         val request = uiState.seekRequest ?: return@LaunchedEffect
         player.seekTo(request.positionMs)
+        applyPreviewVolume(player, gainProcessor, request.positionMs)
     }
 
     LaunchedEffect(uiState.isPlaying) {
         if (uiState.isPlaying) {
             player.play()
             while (true) {
-                onEvent(EditorEvent.PlaybackTick(player.currentPosition))
+                val positionMs = player.currentPosition
+                applyPreviewVolume(player, gainProcessor, positionMs)
+                onEvent(EditorEvent.PlaybackTick(positionMs))
                 withFrameNanos { }
             }
         } else {
@@ -320,6 +329,13 @@ private fun ToolOptionsSheet(
             uiState = uiState,
             onEvent = onEvent,
             initialTab = EffectsTab.TRANSITION,
+            onClose = onClose,
+        )
+
+        EditorTool.AUDIO,
+        EditorTool.VOLUME -> AudioSheet(
+            uiState = uiState,
+            onEvent = onEvent,
             onClose = onClose,
         )
 
@@ -747,4 +763,33 @@ private fun formatTime(ms: Long): String {
     val seconds = (safe % 60_000L) / 1_000L
     val centis = (safe % 1_000L) / 10L
     return String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, centis)
+}
+
+/**
+ * Base gain goes through the audio processor (Media3 1.5.1 has no per-item volume);
+ * the fade envelope is a ramp on the player's master volume from the same tick.
+ */
+private fun applyPreviewVolume(
+    player: Player,
+    gainProcessor: GainAudioProcessor,
+    positionMs: Long,
+) {
+    val info = player.currentMediaItem?.localConfiguration?.tag as? ClipAudioInfo
+    if (info == null) {
+        gainProcessor.gain = 1f
+        player.volume = 1f
+        return
+    }
+    gainProcessor.gain =
+        info.volumePercent.coerceIn(0, Clip.MAX_VOLUME_PERCENT) / 100f
+    player.volume = fadeMultiplier(
+        positionMs = positionMs,
+        // ExoPlayer reports the position within the current item, so the fade window is
+        // local to the clip rather than the project timeline.
+        clipStartMs = 0L,
+        durationMs = info.durationMs,
+        fadeInMs = info.fadeInMs,
+        fadeOutMs = info.fadeOutMs,
+        isMuted = info.isMuted,
+    )
 }

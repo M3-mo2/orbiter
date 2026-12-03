@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -32,9 +33,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.orbiter.core.media.WaveformExtractor
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.timeline.TimelineTokens
 import com.orbiter.feature.editor.EditorEvent
@@ -43,11 +46,14 @@ import com.orbiter.feature.editor.EditorUiState
 import com.orbiter.feature.editor.TimelineBlock
 import com.orbiter.feature.editor.TimelineStyle
 import com.orbiter.feature.editor.displayName
+import com.orbiter.feature.editor.isAudio
 import com.orbiter.feature.editor.shortLabel
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+
+private const val WAVEFORM_BUCKETS = 160
 
 /**
  * The timeline as one drawing surface.
@@ -93,6 +99,10 @@ fun TimelineCanvas(
         label = "trim-handles",
     )
 
+    val context = LocalContext.current
+    val waveformExtractor = remember(context) { WaveformExtractor(context) }
+    val waveforms = remember { mutableStateMapOf<String, List<Float>>() }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -102,6 +112,37 @@ fun TimelineCanvas(
         val viewportWidthPx = with(density) { maxWidth.toPx() }
         val currentViewportWidthPx = rememberUpdatedState(viewportWidthPx)
         val centered = contentWidthPx > viewportWidthPx
+
+        // Decode only the audio clips inside the visible window, and never twice: the
+        // map is keyed by uri so a zoom or scroll re-uses the same peaks.
+        val halfWindowMs = (viewportWidthPx / ppsPx * 500f).toLong()
+        val visibleStartMs = if (centered) {
+            (uiState.playheadMs - halfWindowMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val visibleEndMs = if (centered) {
+            uiState.playheadMs + halfWindowMs
+        } else {
+            (viewportWidthPx / ppsPx * 1000f).toLong()
+        }
+        val visibleAudioUris = uiState.tracks
+            .flatMap { it.blocks }
+            .filter { block ->
+                block.style.isAudio() &&
+                    block.sourceUri.isNotBlank() &&
+                    block.startMs <= visibleEndMs &&
+                    block.startMs + block.durationMs >= visibleStartMs
+            }
+            .map { it.sourceUri }
+            .distinct()
+        visibleAudioUris.forEach { uri ->
+            LaunchedEffect(uri, waveformExtractor) {
+                if (!waveforms.containsKey(uri)) {
+                    waveforms[uri] = waveformExtractor.extract(uri, WAVEFORM_BUCKETS)
+                }
+            }
+        }
 
         // The playhead is the anchor: when the content is wider than the viewport the
         // surface scrolls under a fixed, centred playhead. The scroll lives in state and
@@ -351,6 +392,7 @@ fun TimelineCanvas(
                 handlesAlpha = handlesAlpha,
                 minClipWidthPx = minClipWidthPx,
                 rowHeightPx = rowHeightPx,
+                waveforms = waveforms,
             )
         }
     }
@@ -369,6 +411,7 @@ private fun DrawScope.drawTimeline(
     handlesAlpha: Float,
     minClipWidthPx: Float,
     rowHeightPx: Float,
+    waveforms: Map<String, List<Float>>,
 ) {
     val clipCorner = TimelineTokens.clipCornerRadius.toPx()
     val borderInset = TimelineTokens.clipBorderInset.toPx()
@@ -401,7 +444,9 @@ private fun DrawScope.drawTimeline(
                 moveDelta = if (block.id == movingClipId) moveDelta else Offset.Zero,
             )
             drawRoundRect(
-                color = block.style.fillColor(),
+                color = block.style.fillColor().let { fill ->
+                    if (block.isMuted) fill.copy(alpha = fill.alpha * 0.4f) else fill
+                },
                 topLeft = Offset(geometry.left, geometry.top),
                 size = Size(geometry.width, rowHeightPx),
                 cornerRadius = CornerRadius(clipCorner),
@@ -431,6 +476,11 @@ private fun DrawScope.drawTimeline(
                 width = geometry.width,
                 height = rowHeightPx,
                 padding = itemPadding,
+                waveform = if (block.sourceUri.isBlank()) {
+                    emptyList()
+                } else {
+                    waveforms[block.sourceUri]
+                },
             )
             if (block.id == state.selectedClipId) {
                 drawRoundRect(
@@ -454,7 +504,13 @@ private fun DrawScope.drawTimeline(
     state.tracks.forEachIndexed { index, track ->
         val rowTop = rulerHeightPx + index * rowHeightPx
         track.blocks.forEach { block ->
-            if (block.effect == null && block.blend == BlendMode.NORMAL) return@forEach
+            if (
+                block.effect == null &&
+                block.blend == BlendMode.NORMAL &&
+                !block.isMuted
+            ) {
+                return@forEach
+            }
             val geometry = blockGeometry(
                 block = block,
                 ppsPx = ppsPx,
@@ -616,6 +672,7 @@ private fun DrawScope.drawClipBadges(
 ) {
     if (width <= 0f || height <= 0f) return
     val labels = buildList {
+        if (block.isMuted) add("M")
         block.effect?.let { add(it.type.shortLabel()) }
         if (block.blend != BlendMode.NORMAL) add(block.blend.displayName())
     }
@@ -660,6 +717,7 @@ private fun DrawScope.drawClipContent(
     width: Float,
     height: Float,
     padding: Float,
+    waveform: List<Float>?,
 ) {
     val contentLeft = left + padding
     val contentTop = top + padding
@@ -667,44 +725,100 @@ private fun DrawScope.drawClipContent(
     val contentHeight = (height - padding * 2f).coerceAtLeast(0f)
     if (contentWidth <= 0f || contentHeight <= 0f) return
 
-    when (block.style) {
-        TimelineStyle.AUDIO,
-        TimelineStyle.AUDIO_MUSIC,
-        TimelineStyle.AUDIO_VOICE,
-        TimelineStyle.AUDIO_OTHER -> {
-            val bars = (contentWidth / TimelineTokens.waveformBarWidth.toPx()).toInt().coerceIn(1, 160)
-            val barWidth = contentWidth / bars
-            val seed = block.id.hashCode()
-            for (i in 0 until bars) {
-                val level = 0.18f + 0.82f * (abs(seed + i * 37) % 100) / 100f
-                val barHeight = contentHeight * level
+    if (block.style.isAudio()) {
+        val mutedAlpha = if (block.isMuted) 0.4f else 1f
+        val peakColor = if (block.style == TimelineStyle.AUDIO_VOICE) {
+            TimelineTokens.audioVoice
+        } else {
+            TimelineTokens.audioMusic
+        }
+        if (waveform == null) {
+            // Loading: a flat centre line keeps the row height stable.
+            val centreY = contentTop + contentHeight / 2f
+            drawLine(
+                color = peakColor.copy(alpha = 0.55f * mutedAlpha),
+                start = Offset(contentLeft, centreY),
+                end = Offset(contentLeft + contentWidth, centreY),
+                strokeWidth = 1.dp.toPx(),
+            )
+        } else if (waveform.isNotEmpty()) {
+            val barWidth = contentWidth / waveform.size
+            waveform.forEachIndexed { index, value ->
+                val level = value.coerceIn(0f, 1f)
+                val barHeight = (contentHeight * level).coerceIn(1f, contentHeight)
                 drawRect(
-                    color = Color.White.copy(alpha = 0.20f),
+                    color = peakColor.copy(alpha = 0.85f * mutedAlpha),
                     topLeft = Offset(
-                        contentLeft + i * barWidth,
-                        contentTop + contentHeight - barHeight,
+                        contentLeft + index * barWidth,
+                        contentTop + (contentHeight - barHeight) / 2f,
                     ),
-                    size = Size((barWidth * 0.62f).coerceAtLeast(1f), barHeight),
+                    size = Size((barWidth * 0.72f).coerceAtLeast(1f), barHeight),
                 )
             }
         }
-
-        else -> {
-            val frameWidth = TimelineTokens.thumbnailFrameWidth.toPx()
-            var x = contentLeft
-            var frame = 0
-            while (x < contentLeft + contentWidth) {
-                val w = minOf(frameWidth, contentLeft + contentWidth - x)
-                drawRect(
-                    color = Color.White.copy(alpha = if (frame % 2 == 0) 0.10f else 0.05f),
-                    topLeft = Offset(x, contentTop),
-                    size = Size(w, contentHeight),
-                )
-                x += w
-                frame++
-            }
+        if (block.durationMs > 0L) {
+            drawFadeTriangle(
+                left = contentLeft,
+                top = contentTop,
+                width = contentWidth,
+                height = contentHeight,
+                fadeMs = block.fadeInMs,
+                durationMs = block.durationMs,
+                atStart = true,
+            )
+            drawFadeTriangle(
+                left = contentLeft,
+                top = contentTop,
+                width = contentWidth,
+                height = contentHeight,
+                fadeMs = block.fadeOutMs,
+                durationMs = block.durationMs,
+                atStart = false,
+            )
+        }
+    } else {
+        val frameWidth = TimelineTokens.thumbnailFrameWidth.toPx()
+        var x = contentLeft
+        var frame = 0
+        while (x < contentLeft + contentWidth) {
+            val w = minOf(frameWidth, contentLeft + contentWidth - x)
+            drawRect(
+                color = Color.White.copy(alpha = if (frame % 2 == 0) 0.10f else 0.05f),
+                topLeft = Offset(x, contentTop),
+                size = Size(w, contentHeight),
+            )
+            x += w
+            frame++
         }
     }
+}
+
+private fun DrawScope.drawFadeTriangle(
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    fadeMs: Long,
+    durationMs: Long,
+    atStart: Boolean,
+) {
+    if (fadeMs <= 0L || durationMs <= 0L || width <= 0f) return
+    val fadeWidth = width * (fadeMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    if (fadeWidth <= 0f) return
+    val bottom = top + height
+    val path = Path().apply {
+        if (atStart) {
+            moveTo(left, bottom)
+            lineTo(left + fadeWidth, top)
+            lineTo(left, top)
+        } else {
+            moveTo(left + width, bottom)
+            lineTo(left + width - fadeWidth, top)
+            lineTo(left + width, top)
+        }
+        close()
+    }
+    drawPath(path, Color.Black.copy(alpha = 0.35f))
 }
 
 private fun DrawScope.drawTrimHandle(
