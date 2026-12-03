@@ -85,6 +85,8 @@ data class EditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val isFullscreen: Boolean = false,
+    /** Increments each time a frame capture is requested; the screen flashes the shutter. */
+    val captureRequest: Int = 0,
 ) {
     companion object {
         const val MIN_PIXELS_PER_SECOND = 20f
@@ -144,6 +146,7 @@ sealed interface EditorEvent {
     data object Export : EditorEvent
     data object TogglePlayPause : EditorEvent
     data object SkipToStart : EditorEvent
+    data object Capture : EditorEvent
     data object ToggleFullscreen : EditorEvent
     data object BeginScrub : EditorEvent
     data object EndScrub : EditorEvent
@@ -177,6 +180,7 @@ sealed interface EditorEvent {
     data class SetClipBlend(val clipId: String, val blend: BlendMode) : EditorEvent
     data class SetClipOpacity(val clipId: String, val opacity: Float) : EditorEvent
     data class SetClipSpeed(val clipId: String, val speed: Float) : EditorEvent
+    data class SetClipDuration(val clipId: String, val durationMs: Long) : EditorEvent
     data class SetClipVolume(val clipId: String, val volumePercent: Int) : EditorEvent
     data class SetClipFadeIn(val clipId: String, val fadeInMs: Long) : EditorEvent
     data class SetClipFadeOut(val clipId: String, val fadeOutMs: Long) : EditorEvent

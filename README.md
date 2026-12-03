@@ -125,6 +125,29 @@ palette from `SPEC.md` — no purple theme, no default Material blue.
   and launches the system photo picker on the first frame; an editor with no clips shows
   an add-media offer rather than an empty timeline.
 
+## What works in the preview chrome
+
+- The preview is now the reference's `project_editor_main_preview` surface: a rounded
+  `#282A34` container with the 32dp expand/collapse control (24dp icon) in its top-right
+  corner, a 32dp watermark, and a full-size white shutter overlay.
+- Tapping the expand control flips the existing `isFullscreen` state: the preview takes
+  the whole window while the top bar, spinner, options tray, tool row and timeline are
+  removed; tapping the collapse icon restores them. The preview's size animates over
+  250 ms rather than cutting.
+- The 56dp `#1E1D28` duration spinner appears under the preview only while a clip is
+  selected. One second is a 40dp tick, the current value is centred and read out in
+  `mm:ss.S`, a drag changes the selected clip's trim live, and a fling snaps to the
+  nearest 0.1 s. A duration past the source clamps to the source instead of producing a
+  negative or zero-length clip.
+- The 66dp filter-strength slider sits directly above the spinner and is composed only
+  when the selected clip has an effect; moving it updates the same `EffectSpec.intensity`
+  the effects sheet edits.
+- The transport row inside the preview has a `Capture` action. Capture copies the current
+  frame through `PixelCopy` (API 24+) into `Pictures/ORBITER` and flashes the shutter
+  (alpha 1 to 0 over 180 ms). Starting playback on a transition flashes the same overlay.
+- When the preview, spinner and a usable 240dp timeline cannot all fit, the spinner strip
+  is dropped first so the timeline keeps the space.
+
 ## Verification
 
 The local gate is:
@@ -147,6 +170,9 @@ The supplied JDK in this environment is headless and has no `jlink`; the bundled
   reference table in `docs/analysis/timeline.md`.
 - `EditorStructureTest`: the six-tool row order, the ten Media Browser categories, the
   five selected-clip options and the timeline-height change when the tray closes.
+- `PreviewChromeTest` and `DurationSpinnerViewModelTest`: no spinner without a selection,
+  the spinner's clip duration, the effect-only filter slider, fullscreen hiding the
+  timeline/tool row, and the duration clamp at the source and at the trim floor.
 
 ### UNVERIFIED
 
@@ -182,3 +208,7 @@ following runtime behaviours are **UNVERIFIED**:
   not run against a real source; it is covered by a synthetic-buffer bucketing test and the
   fade math tests. Audio gain/fade playback, the 40% mute rendering and the fade triangles
   need a device and are **UNVERIFIED**.
+- **Preview chrome** — the JVM tests cover the spinner appearing only with a selection, the
+  effect-only filter slider, the fullscreen layout and the duration clamp. The 250 ms
+  preview resize, spinner drag/fling feel, shutter flash and the `PixelCopy` write to
+  `Pictures/ORBITER` need an emulator or device and are **UNVERIFIED**.

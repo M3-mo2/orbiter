@@ -165,6 +165,10 @@ class EditorViewModel @Inject constructor(
             EditorEvent.Export -> Unit
             EditorEvent.TogglePlayPause -> togglePlayPause()
 
+            EditorEvent.Capture -> updateState {
+                it.copy(captureRequest = it.captureRequest + 1)
+            }
+
             EditorEvent.SkipToStart -> updateState {
                 it.copy(
                     isPlaying = false,
@@ -203,6 +207,7 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.SetClipBlend -> setClipBlend(event)
             is EditorEvent.SetClipOpacity -> setClipOpacity(event)
             is EditorEvent.SetClipSpeed -> setClipSpeed(event)
+            is EditorEvent.SetClipDuration -> setClipDuration(event)
             is EditorEvent.SetClipVolume -> setClipVolume(event)
             is EditorEvent.SetClipFadeIn -> setClipFadeIn(event)
             is EditorEvent.SetClipFadeOut -> setClipFadeOut(event)
@@ -533,6 +538,52 @@ class EditorViewModel @Inject constructor(
             repository.updateClip(clip.copy(speed = speed))
             recomputeProject(id)
             updateHistoryFlags()
+        }
+    }
+
+    /**
+     * The duration spinner speaks in timeline milliseconds. The source trim is derived
+     * from it, so a value past the source length clamps to the source instead of making
+     * the trim range invalid or its timeline duration negative.
+     */
+    private fun setClipDuration(event: EditorEvent.SetClipDuration) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val speed = clip.speed.coerceAtLeast(Clip.MIN_SPEED)
+            val sourceEnd = maxOf(clip.durationMs, clip.trimEndMs)
+            if (sourceEnd <= clip.trimStartMs) return@launch
+            val minEnd = (clip.trimStartMs + Clip.MIN_TRIM_MS).coerceAtMost(sourceEnd)
+            val minSource = (minEnd - clip.trimStartMs).coerceAtLeast(0L)
+            val maxSource = (sourceEnd - clip.trimStartMs).coerceAtLeast(0L)
+            val requestedSource = (
+                event.durationMs.coerceAtLeast(0L) * speed
+                ).toLong().coerceIn(minSource, maxSource)
+            val newTrimEnd = clip.trimStartMs + requestedSource
+            if (clip.trimEndMs == newTrimEnd) return@launch
+            repository.updateClip(clip.copy(trimEndMs = newTrimEnd))
+            val newDurationMs = (
+                (newTrimEnd - clip.trimStartMs) / speed
+                ).toLong().coerceAtLeast(0L)
+            updateState { state ->
+                state.copy(
+                    tracks = state.tracks.map { track ->
+                        track.copy(
+                            blocks = track.blocks.map { block ->
+                                if (block.id == clip.id) {
+                                    block.copy(
+                                        trimEndMs = newTrimEnd,
+                                        durationMs = newDurationMs,
+                                    )
+                                } else {
+                                    block
+                                }
+                            },
+                        )
+                    },
+                )
+            }
+            recomputeProject(id)
         }
     }
 
