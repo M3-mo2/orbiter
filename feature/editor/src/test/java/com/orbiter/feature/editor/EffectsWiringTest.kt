@@ -47,15 +47,28 @@ class EffectsWiringTest {
     }
 
     @Test
-    fun `the sheet model lists exactly eight effects and twenty five blends`() {
+    fun `the sheet model lists exactly eight effects and no unrenderable blends`() {
         assertEquals(8, EffectsSheetModel.effects.size)
         assertEquals(EffectType.entries.toSet(), EffectsSheetModel.effects.map { it.type }.toSet())
-        assertEquals(25, EffectsSheetModel.blends.size)
-        assertEquals(BlendMode.entries.toSet(), EffectsSheetModel.blends.toSet())
+        assertTrue(
+            "Media3 1.5.1 cannot composite two frames, so no blend mode may be offered",
+            EffectsSheetModel.blends.isEmpty(),
+        )
         assertTrue(
             "a picker must not offer a transition the renderer cannot draw",
             EffectsSheetModel.transitions.isEmpty(),
         )
+    }
+
+    @Test
+    fun `every blend the sheet offers is handled by the effect code path`() {
+        EffectsSheetModel.blends.forEach { blend ->
+            val effects = previewEffectsFor(clip(blend = blend))
+            assertTrue(
+                "$blend is offered but produces no effect path",
+                effects.isNotEmpty() || blend == BlendMode.NORMAL,
+            )
+        }
     }
 
     private fun clip(

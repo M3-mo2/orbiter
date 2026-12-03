@@ -108,6 +108,7 @@ class ProjectRepositoryImplTest {
 
         val movedClip = clip.copy(
             startMs = 2_500L,
+            speed = 2f,
             volumePercent = 70,
             fadeInMs = 500L,
             fadeOutMs = 750L,

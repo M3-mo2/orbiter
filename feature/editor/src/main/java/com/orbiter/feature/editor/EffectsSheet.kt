@@ -178,6 +178,11 @@ private fun BlendTab(
             onEvent(EditorEvent.SetClipOpacity(block.id, opacity))
         },
     )
+    Text(
+        text = "Blend modes are not available: Media3 1.5.1 cannot composite two frames.",
+        color = OrbiterPalette.AccentMuted,
+        fontSize = 11.sp,
+    )
     EffectsSheetModel.blends.forEach { blend ->
         OptionRow(
             label = blend.displayName(),

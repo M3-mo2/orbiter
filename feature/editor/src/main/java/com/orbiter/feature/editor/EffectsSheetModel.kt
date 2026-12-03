@@ -40,7 +40,14 @@ object EffectsSheetModel {
         EffectOption(EffectType.MOSAIC_TRI, "Triangle Mosaic", "Triangle"),
     )
 
-    val blends: List<BlendMode> = BlendMode.entries
+    /**
+     * Nothing here: Media3 1.5.1's compositor can place an overlay with alpha and
+     * geometry, but it processes one item at a time and never hands a shader both frames.
+     * A non-NORMAL mode would therefore be another name in a list that renders nothing.
+     * The enum and shader stay for a version that can supply the beneath texture; the
+     * picker does not offer them until then. Opacity remains a real control.
+     */
+    val blends: List<BlendMode> = emptyList()
 
     /**
      * Nothing here: Media3 1.5.1 cannot composite a crossfade in the preview playlist or

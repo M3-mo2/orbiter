@@ -15,8 +15,22 @@ data class ClipAudioInfo(
     val fadeInMs: Long,
     val fadeOutMs: Long,
     val isMuted: Boolean,
+    /** Playback rate the phone and the file must agree on for this clip. */
+    val speed: Float = 1f,
     /** The outgoing transition length, carried so the preview states what it cannot draw. */
     val transitionDurationMs: Long = 0L,
+)
+
+fun Clip.toClipAudioInfo(): ClipAudioInfo = ClipAudioInfo(
+    clipId = id,
+    startMs = startMs.coerceAtLeast(0L),
+    durationMs = timelineDurationMs.coerceAtLeast(0L),
+    volumePercent = volumePercent,
+    fadeInMs = fadeInMs,
+    fadeOutMs = fadeOutMs,
+    isMuted = isMuted,
+    speed = speed.coerceAtLeast(Clip.MIN_SPEED),
+    transitionDurationMs = transitionDurationMs,
 )
 
 /**
