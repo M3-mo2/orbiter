@@ -35,11 +35,13 @@ class ScreenshotTest {
 
     private val outDir = File("build/screenshots").apply { mkdirs() }
 
-    /** 800x400 dp at xhdpi is 1600x800 px, a typical landscape phone. */
-    private val widthPx = 1600
-    private val heightPx = 800
 
-    private fun render(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun render(
+        name: String,
+        widthPx: Int = 1600,
+        heightPx: Int = 800,
+        content: @androidx.compose.runtime.Composable () -> Unit,
+    ) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val view = ComposeView(activity).apply { setContent { OrbiterTheme { content() } } }
         activity.setContentView(view)
@@ -121,7 +123,7 @@ class ScreenshotTest {
             playheadMs = 5_000L,
             selectedClipId = "b",
         )
-        render("editor-loaded") {
+        render("editor-loaded", 1600, 800) {
             EditorScreen(
                 uiState = state,
                 onEvent = {},
@@ -134,9 +136,47 @@ class ScreenshotTest {
 
     @Test
     fun `editor when empty`() {
-        render("editor-empty") {
+        render("editor-empty", 1600, 800) {
             EditorScreen(
                 uiState = EditorUiState(isLoading = false, projectName = "Untitled"),
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], qualifiers = "w400dp-h800dp-port-xhdpi")
+    fun `editor portrait with a project loaded`() {
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Travel 2026",
+            tracks = listOf(
+                TimelineTrack(
+                    key = "video",
+                    style = TimelineStyle.VIDEO,
+                    blocks = listOf(
+                        clip("a", TimelineStyle.VIDEO, 0L, effect = EffectSpec(EffectType.BLUR_GAUSSIAN, 0.5f)),
+                        clip("b", TimelineStyle.VIDEO, 4_000L, blend = BlendMode.SCREEN, transition = TransitionType.CROSSFADE),
+                        clip("c", TimelineStyle.VIDEO, 8_000L),
+                    ),
+                ),
+                TimelineTrack(
+                    key = "layer",
+                    style = TimelineStyle.TEXT,
+                    blocks = listOf(clip("title", TimelineStyle.TEXT, 1_000L)),
+                ),
+            ),
+            totalDurationMs = 12_000L,
+            compositionDurationMs = 12_000L,
+            playheadMs = 5_000L,
+            selectedClipId = "b",
+        )
+        render("editor-portrait", 800, 1600) {
+            EditorScreen(
+                uiState = state,
                 onEvent = {},
                 onBack = {},
                 onPickMedia = {},
