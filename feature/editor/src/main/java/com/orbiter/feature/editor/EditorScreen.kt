@@ -406,6 +406,15 @@ fun EditorScreen(
                 }
             }
         }
+        uiState.exportSheet?.let { sheet ->
+            ExportSheet(
+                state = sheet,
+                onBitrate = { onEvent(EditorEvent.SetExportBitrate(it)) },
+                onStart = { onEvent(EditorEvent.StartExport) },
+                onCancel = { onEvent(EditorEvent.CancelExport) },
+                onDismiss = { onEvent(EditorEvent.DismissExport) },
+            )
+        }
     }
 }
 

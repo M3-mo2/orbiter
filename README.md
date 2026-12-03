@@ -14,6 +14,7 @@ A clean-room Android video editor that follows the product surface documented in
 | M6 — audio | Implemented, awaiting CI | Per-clip volume, fade-in/out and mute persisted in Room; waveform extraction and timeline drawing; one audio sheet for both Audio and Volume. Device audio and real-file waveform extraction UNVERIFIED. |
 | Timeline rebuild | Implemented, awaiting CI | Filmstrip thumbnails, one row per overlay layer, editable layer blocks, drawn transition markers and momentum scrolling. Device frame decoding and touch fling UNVERIFIED. |
 | Create-project screen | Implemented, awaiting CI | Full-screen name/ratio/crop/duration form with a live ratio preview; creating opens the editor and offers the media picker. Device visuals and picker launch UNVERIFIED. |
+| M7 — export | Implemented, awaiting CI | Media3 Transformer export with aspect ratio, progress, cancel, gallery copy and the Save and Share sheet. JVM tests cover the empty timeline, ratio effect, unique names and cancel. The real transform and MediaStore write need a device and are UNVERIFIED. |
 
 ## What works in M3
 
@@ -96,6 +97,25 @@ palette from `SPEC.md` — no purple theme, no default Material blue.
 - Playback applies per-clip gain with a Media3 `AudioProcessor` and the fade envelope as a
   `player.volume` ramp from the existing frame tick.
 
+## What works in M7
+
+- The editor's Export button opens a **Save and Share** sheet with High/Low bitrate, an
+  estimated size and the reference warning line. An empty timeline shows a message and the
+  Export button stays disabled.
+- `:core:media` gained `ProjectExporter`, which builds one Media3 `EditedMediaItemSequence`
+  in timeline order, applies each clip's trim as a `ClippingConfiguration`, and attaches
+  the project ratio through `Presentation.createForAspectRatio(..., SCALE_TO_FIT)`.
+- While the transform runs the same sheet shows **Saving...**, a determinate bar, the
+  percentage and **Cancel**. Progress is read every 200 ms from
+  `transformer.getProgress(holder)`, and cancel calls `transformer.cancel()`, removes the
+  partial file and finishes with `Failed("Cancelled")`.
+- On completion the temporary mp4 is copied into `Movies/ORBITER`: a pending `MediaStore`
+  insert on API 29+, and the public Movies directory plus a `MediaStore` row on API 21–28.
+  The sheet then shows **Saved Successfully**, a selectable `content://` uri and **Open**
+  (`ACTION_VIEW`). Failures show the error plus the reason verbatim and **Copy**.
+- Gaps are still not emitted. The output joins the clips back to back, so a timeline with
+  holes exports shorter than the editor's timeline.
+
 ## What works in the timeline rebuild
 
 - `:core:media` `ThumbnailStrip` samples sync frames with `MediaMetadataRetriever`, uses
@@ -173,6 +193,10 @@ The supplied JDK in this environment is headless and has no `jlink`; the bundled
 - `PreviewChromeTest` and `DurationSpinnerViewModelTest`: no spinner without a selection,
   the spinner's clip duration, the effect-only filter slider, fullscreen hiding the
   timeline/tool row, and the duration clamp at the source and at the trim floor.
+- `ProjectExporterTest`: an empty timeline fails before an engine is created, the composed
+  presentation carries the requested ratio, two exports in the same millisecond get
+  different names, and cancelling returns `Failed("Cancelled")` after deleting the partial
+  file. An actual transform cannot run on the JVM, so it is not asserted here.
 
 ### UNVERIFIED
 
@@ -208,6 +232,11 @@ following runtime behaviours are **UNVERIFIED**:
   not run against a real source; it is covered by a synthetic-buffer bucketing test and the
   fade math tests. Audio gain/fade playback, the 40% mute rendering and the fade triangles
   need a device and are **UNVERIFIED**.
+- **M7 export** — no real transform can run on the JVM and no emulator is available here,
+  so the Media3 encode, the 200 ms progress driving a real transform, the `MediaStore`
+  insert on API 29+, the legacy public-directory path and the `ACTION_VIEW` result are
+  **UNVERIFIED**. A long export can also be interrupted when the app goes to the
+  background; a foreground service is the follow-up and no `WakeLock` is held.
 - **Preview chrome** — the JVM tests cover the spinner appearing only with a selection, the
   effect-only filter slider, the fullscreen layout and the duration clamp. The 250 ms
   preview resize, spinner drag/fling feel, shutter flash and the `PixelCopy` write to
