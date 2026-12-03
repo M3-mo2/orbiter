@@ -1,0 +1,21 @@
+<resources>
+    <string name="export_dialog_title">Save and Share</string>
+    <string name="export_dialog_message">Saving...</string>
+    <string name="export_completed">Saved Successfully</string>
+    <string name="export_cancel">Cancel</string>
+    <string name="export_export">Export</string>
+    <string name="export_est">Estimating The Time Remaining...</string>
+    <string name="export_actual_size">%1$.1fMB</string>
+    <string name="export_bitrate_menu">Change bitrate</string>
+    <string name="export_bitrate_high">High</string>
+    <string name="export_bitrate_low">Low</string>
+    <string name="export_dialog_warning">Please do not lock your device or switch</string>
+    <string name="export_error_msg">Cannot export project.</string>
+    <string name="export_dialog_message_stroage_error">Cannot save because there is not enough storage</string>
+    <string name="export_empty_message">Add media to the timeline before exporting.</string>
+    <string name="export_size_estimate">Estimated size</string>
+    <string name="export_open">Open</string>
+    <string name="export_close">Close</string>
+    <string name="export_copy">Copy</string>
+    <string name="export_progress">%1$d%%</string>
+</resources>

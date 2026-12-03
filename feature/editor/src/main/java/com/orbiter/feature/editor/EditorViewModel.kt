@@ -10,8 +10,11 @@ import com.orbiter.core.domain.repository.ProjectRepository
 import com.orbiter.core.domain.usecase.AddClip
 import com.orbiter.core.domain.usecase.DeleteClip
 import com.orbiter.core.domain.usecase.SplitClip
+import com.orbiter.core.media.ExportState
 import com.orbiter.core.media.MediaDurationReader
+import com.orbiter.core.media.ProjectExporter
 import com.orbiter.core.media.TimelinePlaylistFactory
+import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Project
 import com.orbiter.core.model.ProjectGraph
@@ -38,6 +41,7 @@ class EditorViewModel @Inject constructor(
     private val splitClip = SplitClip(repository)
     private val playlistFactory = TimelinePlaylistFactory(appContext)
     private val durationReader = MediaDurationReader(appContext)
+    private val exporter = ProjectExporter(appContext)
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
@@ -49,6 +53,9 @@ class EditorViewModel @Inject constructor(
     private var seekGeneration = 0L
     private var resumeAfterScrub = false
     private var scrollGeneration = 0L
+    private var currentClips: List<Clip> = emptyList()
+    private var currentAspectRatio: AspectRatio = AspectRatio.RATIO_16_9
+    private var exportJob: Job? = null
 
     private val undoStack = ArrayDeque<List<Clip>>()
     private val redoStack = ArrayDeque<List<Clip>>()
@@ -61,6 +68,9 @@ class EditorViewModel @Inject constructor(
         this.projectId = projectId
         undoStack.clear()
         redoStack.clear()
+        exporter.cancel()
+        exportJob = null
+        currentClips = emptyList()
         playlistJob?.cancel()
         playlistGeneration++
         seekGeneration = 0L
@@ -97,6 +107,7 @@ class EditorViewModel @Inject constructor(
                 snackbarMessage = null,
                 canUndo = false,
                 canRedo = false,
+                exportSheet = null,
             )
         }
         observeJob?.cancel()
@@ -112,6 +123,8 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun applyGraph(graph: ProjectGraph) {
+        currentClips = graph.clips
+        currentAspectRatio = graph.project.aspectRatio
         val tracks = graph.clips.toTimelineTracks(graph.layers)
         val total = timelineEnd(graph.clips, graph.project)
         val current = _uiState.value
@@ -126,6 +139,7 @@ class EditorViewModel @Inject constructor(
                 totalDurationMs = total,
                 playheadMs = current.playheadMs.coerceIn(0L, total),
                 selectedClipId = selection,
+                aspectRatio = graph.project.aspectRatio,
             )
         }
         updateHistoryFlags()
@@ -162,7 +176,11 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.RenameProject -> renameProject(event.name)
             EditorEvent.Undo -> undo()
             EditorEvent.Redo -> redo()
-            EditorEvent.Export -> Unit
+            EditorEvent.Export -> openExportSheet()
+            is EditorEvent.SetExportBitrate -> setExportBitrate(event.bitrate)
+            EditorEvent.StartExport -> startExport()
+            EditorEvent.CancelExport -> cancelExport()
+            EditorEvent.DismissExport -> dismissExport()
             EditorEvent.TogglePlayPause -> togglePlayPause()
 
             EditorEvent.Capture -> updateState {
@@ -236,6 +254,109 @@ class EditorViewModel @Inject constructor(
                 repository.updateProject(project.copy(name = trimmed))
             }
         }
+    }
+
+    private fun openExportSheet() {
+        if (_uiState.value.exportSheet is ExportSheetState.Running) return
+        val clips = currentClips
+        val bitrate = (_uiState.value.exportSheet as? ExportSheetState.Configure)
+            ?.bitrate
+            ?: ExportBitrate.HIGH
+        updateState {
+            it.copy(
+                exportSheet = ExportSheetState.Configure(
+                    bitrate = bitrate,
+                    estimatedSizeMb = estimateExportSizeMb(clips, bitrate),
+                    isEmpty = clips.isEmpty(),
+                ),
+            )
+        }
+    }
+
+    private fun setExportBitrate(bitrate: ExportBitrate) {
+        val current = _uiState.value.exportSheet as? ExportSheetState.Configure ?: return
+        updateState {
+            it.copy(
+                exportSheet = current.copy(
+                    bitrate = bitrate,
+                    estimatedSizeMb = estimateExportSizeMb(currentClips, bitrate),
+                ),
+            )
+        }
+    }
+
+    private fun startExport() {
+        val configure = _uiState.value.exportSheet as? ExportSheetState.Configure ?: return
+        if (configure.isEmpty) return
+        if (exportJob?.isActive == true) return
+        val clips = currentClips
+        if (clips.isEmpty()) {
+            updateState {
+                it.copy(exportSheet = configure.copy(isEmpty = true, estimatedSizeMb = 0.0))
+            }
+            return
+        }
+        updateState { it.copy(exportSheet = ExportSheetState.Running(0f)) }
+        exportJob = viewModelScope.launch {
+            exporter.export(clips, currentAspectRatio) { exportState ->
+                when (exportState) {
+                    is ExportState.Progress -> updateExportRunning(exportState.fraction)
+                    is ExportState.Done -> updateState { current ->
+                        if (current.exportSheet is ExportSheetState.Running) {
+                            current.copy(
+                                exportSheet = ExportSheetState.Succeeded(exportState.uri),
+                            )
+                        } else {
+                            current
+                        }
+                    }
+
+                    is ExportState.Failed -> updateState { current ->
+                        if (current.exportSheet is ExportSheetState.Running) {
+                            current.copy(
+                                exportSheet = ExportSheetState.Failed(exportState.reason),
+                            )
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateExportRunning(fraction: Float) {
+        updateState { current ->
+            if (current.exportSheet is ExportSheetState.Running) {
+                current.copy(
+                    exportSheet = ExportSheetState.Running(fraction.coerceIn(0f, 1f)),
+                )
+            } else {
+                current
+            }
+        }
+    }
+
+    private fun cancelExport() {
+        updateState { it.copy(exportSheet = null) }
+        exporter.cancel()
+    }
+
+    private fun dismissExport() {
+        if (_uiState.value.exportSheet is ExportSheetState.Running) return
+        updateState { it.copy(exportSheet = null) }
+    }
+
+    private fun estimateExportSizeMb(
+        clips: List<Clip>,
+        bitrate: ExportBitrate,
+    ): Double {
+        val totalMs = clips.sumOf { it.timelineDurationMs.coerceAtLeast(0L) }
+        val mbps = when (bitrate) {
+            ExportBitrate.HIGH -> HIGH_BITRATE_MBPS
+            ExportBitrate.LOW -> LOW_BITRATE_MBPS
+        }
+        return (totalMs / 1_000.0) * mbps / 8.0
     }
 
     private fun togglePlayPause() {
@@ -729,8 +850,15 @@ class EditorViewModel @Inject constructor(
         return maxOf(clipEnd, project.durationMs, EditorUiState.MIN_TIMELINE_DURATION_MS)
     }
 
+    override fun onCleared() {
+        exporter.cancel()
+        super.onCleared()
+    }
+
     private companion object {
         const val HISTORY_LIMIT = 50
+        const val HIGH_BITRATE_MBPS = 12.0
+        const val LOW_BITRATE_MBPS = 6.0
         const val MIN_CLIP_SPEED = 0.25f
         const val MAX_CLIP_SPEED = 4f
         const val KEY_PROJECT_ID = "editor.projectId"

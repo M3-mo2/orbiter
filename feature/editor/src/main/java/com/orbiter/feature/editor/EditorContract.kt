@@ -3,6 +3,7 @@
 package com.orbiter.feature.editor
 
 import androidx.media3.common.MediaItem
+import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
@@ -66,6 +67,23 @@ data class PlayerSeekRequest(
     val positionMs: Long,
 )
 
+enum class ExportBitrate {
+    HIGH,
+    LOW,
+}
+
+sealed interface ExportSheetState {
+    data class Configure(
+        val bitrate: ExportBitrate = ExportBitrate.HIGH,
+        val estimatedSizeMb: Double = 0.0,
+        val isEmpty: Boolean = false,
+    ) : ExportSheetState
+
+    data class Running(val fraction: Float) : ExportSheetState
+    data class Succeeded(val uri: String) : ExportSheetState
+    data class Failed(val reason: String) : ExportSheetState
+}
+
 data class EditorUiState(
     val projectId: String = "",
     val projectName: String = "",
@@ -87,6 +105,8 @@ data class EditorUiState(
     val isFullscreen: Boolean = false,
     /** Increments each time a frame capture is requested; the screen flashes the shutter. */
     val captureRequest: Int = 0,
+    val aspectRatio: AspectRatio = AspectRatio.RATIO_16_9,
+    val exportSheet: ExportSheetState? = null,
 ) {
     companion object {
         const val MIN_PIXELS_PER_SECOND = 20f
@@ -144,6 +164,10 @@ sealed interface EditorEvent {
     data object Undo : EditorEvent
     data object Redo : EditorEvent
     data object Export : EditorEvent
+    data class SetExportBitrate(val bitrate: ExportBitrate) : EditorEvent
+    data object StartExport : EditorEvent
+    data object CancelExport : EditorEvent
+    data object DismissExport : EditorEvent
     data object TogglePlayPause : EditorEvent
     data object SkipToStart : EditorEvent
     data object Capture : EditorEvent
