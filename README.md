@@ -12,6 +12,7 @@ A clean-room Android video editor that follows the product surface documented in
 | M3 — the editor screen | Implemented, awaiting CI | MVI editor with preview, transport, single-surface timeline (continuous scroll, centred-playhead scrubbing, pinch zoom, trim handles), reference-timed motion, tool tray and photo picker. Device rendering UNVERIFIED. |
 | M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
 | M6 — audio | Implemented, awaiting CI | Per-clip volume, fade-in/out and mute persisted in Room; waveform extraction and timeline drawing; one audio sheet for both Audio and Volume. Device audio and real-file waveform extraction UNVERIFIED. |
+| Timeline rebuild | Implemented, awaiting CI | Filmstrip thumbnails, one row per overlay layer, editable layer blocks, drawn transition markers and momentum scrolling. Device frame decoding and touch fling UNVERIFIED. |
 
 ## What works in M3
 
@@ -25,7 +26,8 @@ A clean-room Android video editor that follows the product surface documented in
   contextual delete for the selected clip, and a fullscreen toggle.
 - **Timeline** — one `TimelineCanvas`, not a list of clip views. A single `Canvas` inside
   one `pointerInput` draws, in order, the alternating row backgrounds, clip bodies, clip
-  content (thumbnail-strip / waveform placeholders), trim handles, playhead and the ruler
+  content (filmstrip thumbnails / waveforms), transition markers, trim handles, playhead
+  and the ruler
   on top. Geometry comes from the measured reference in `:core:ui` (`TimelineTokens`):
   36dp rows with no gutters, 4dp clip corners with a 2dp inset selection border, a 2dp
   rounded frame around the whole surface, and a 16dp bookmark strip with a 70dp marker.
@@ -88,6 +90,23 @@ default Material blue.
 - Playback applies per-clip gain with a Media3 `AudioProcessor` and the fade envelope as a
   `player.volume` ramp from the existing frame tick.
 
+## What works in the timeline rebuild
+
+- `:core:media` `ThumbnailStrip` samples sync frames with `MediaMetadataRetriever`, uses
+  `getScaledFrameAtTime` on API 27+ and downscales on older releases. Results are cached
+  by `(uri, count, height)` so scrolling and zooming do not decode twice.
+- `TimelineCanvas` draws a filmstrip tiled and clipped to each clip's rounded body, and
+  leaves the flat kind colour visible until the strip arrives. Requests are made only for
+  clips inside the visible window.
+- `toTimelineTracks` emits one track per overlay layer after the video and audio tracks,
+  ordered by start time, and layer blocks are editable for move and trim. A new
+  `MoveLayer` event persists both the time and overlay-row change.
+- Transitions between adjacent clips are painted as the reference's translucent blue
+  range with a border and a badge; tapping one selects the clip and opens the Transition
+  tab. Boundaries without a transition stay undecorated.
+- A pan that ends with velocity continues under an `Animatable` exponential decay instead
+  of stopping dead. Row height remains 36 dp with no gutters.
+
 ## Verification
 
 The local gate is:
@@ -124,8 +143,12 @@ following runtime behaviours are **UNVERIFIED**:
 - The single-surface timeline's gesture arbitration (playhead → trim edge → clip body →
   pan), centred-playhead scrubbing, pinch zoom about the playhead, and trim/move previews
   on a real touch screen.
-- The 2dp container frame, 16dp/70dp bookmark marker, thumbnail-strip placeholders and
-  handle fade-in as drawn by `TimelineCanvas`.
+- The 2dp container frame, 16dp/70dp bookmark marker, filmstrip thumbnails and handle
+  fade-in as drawn by `TimelineCanvas`.
+- Real video frame decoding and fling momentum need a device; neither could be observed in
+  this environment and are **UNVERIFIED**.
+- The transition marker's tap target and the overlay-layer drag between rows need a touch
+  device and are **UNVERIFIED**.
 - The 350ms bottom slide of the tool tray and options sheet, the 400ms destination slide
   into the editor, and the tool-sheet overlay on a device.
 - Rotating the device on the dashboard and inside the editor, including the landscape-only

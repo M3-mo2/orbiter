@@ -197,6 +197,7 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.AddMedia -> addMedia(event.uri)
             is EditorEvent.TrimClip -> trimClip(event)
             is EditorEvent.MoveClip -> moveClip(event)
+            is EditorEvent.MoveLayer -> moveLayer(event)
             is EditorEvent.DeleteClip -> deleteSelectedClip()
             is EditorEvent.ApplyClipEffect -> applyClipEffect(event)
             is EditorEvent.SetClipBlend -> setClipBlend(event)
@@ -360,7 +361,18 @@ class EditorViewModel @Inject constructor(
     private fun trimClip(event: EditorEvent.TrimClip) {
         val id = projectId ?: return
         viewModelScope.launch {
-            val clip = repository.getClip(event.clipId) ?: return@launch
+            val clip = repository.getClip(event.clipId)
+            if (clip == null) {
+                val layer = repository.getLayers(id)
+                    .firstOrNull { it.id == event.clipId }
+                    ?: return@launch
+                val newStart = event.startMs.coerceAtLeast(0L)
+                val newEnd = event.trimEndMs.coerceAtLeast(newStart)
+                if (layer.startMs == newStart && layer.endMs == newEnd) return@launch
+                repository.updateLayer(layer.copy(startMs = newStart, endMs = newEnd))
+                updateState { it.copy(selectedClipId = layer.id) }
+                return@launch
+            }
             val startMs = event.startMs.coerceAtLeast(0L)
             val upperBound = maxOf(clip.durationMs, clip.trimEndMs)
                 .coerceAtLeast(Clip.MIN_TRIM_MS)
@@ -436,6 +448,41 @@ class EditorViewModel @Inject constructor(
             }
         }.filter { it >= 0L && !overlaps(it) }
         return candidates.minByOrNull { kotlin.math.abs(it - requestedStart) }
+    }
+
+    private fun moveLayer(event: EditorEvent.MoveLayer) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val layers = repository.getLayers(id)
+            val layer = layers.firstOrNull { it.id == event.layerId } ?: return@launch
+            val durationMs = (layer.endMs - layer.startMs).coerceAtLeast(0L)
+            val requestedStart = event.newStartMs.coerceAtLeast(0L)
+            val tracks = _uiState.value.tracks
+            val firstLayerTrack = tracks.indexOfFirst { it.key.startsWith("layer-") }
+            val layerTrackCount = tracks.count { it.key.startsWith("layer-") }
+            val targetZIndex = if (firstLayerTrack >= 0 && layerTrackCount > 0) {
+                (event.newTrackIndex - firstLayerTrack)
+                    .coerceIn(0, layerTrackCount - 1)
+            } else {
+                layer.zIndex
+            }
+            val newEnd = requestedStart + durationMs
+            if (
+                layer.startMs == requestedStart &&
+                layer.endMs == newEnd &&
+                layer.zIndex == targetZIndex
+            ) {
+                return@launch
+            }
+            repository.updateLayer(
+                layer.copy(
+                    startMs = requestedStart,
+                    endMs = newEnd,
+                    zIndex = targetZIndex,
+                ),
+            )
+            updateState { it.copy(selectedClipId = layer.id) }
+        }
     }
 
     private fun applyClipEffect(event: EditorEvent.ApplyClipEffect) {

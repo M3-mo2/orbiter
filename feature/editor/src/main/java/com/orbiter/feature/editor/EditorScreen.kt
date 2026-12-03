@@ -260,6 +260,10 @@ fun EditorScreen(
                     TimelineCanvas(
                         uiState = uiState,
                         onEvent = onEvent,
+                        onOpenTransition = { clipId ->
+                            onEvent(EditorEvent.SelectClip(clipId))
+                            activeTool = EditorTool.TRANSITION
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
