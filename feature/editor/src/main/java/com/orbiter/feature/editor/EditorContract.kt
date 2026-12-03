@@ -47,6 +47,7 @@ data class TimelineBlock(
     val blend: BlendMode = BlendMode.NORMAL,
     val opacity: Float = 1f,
     val transition: TransitionType? = null,
+    val isLayer: Boolean = false,
 )
 
 data class TimelineTrack(
@@ -139,6 +140,11 @@ sealed interface EditorEvent {
         val newStartMs: Long,
         val newTrackIndex: Int,
     ) : EditorEvent
+    data class MoveLayer(
+        val layerId: String,
+        val newStartMs: Long,
+        val newTrackIndex: Int,
+    ) : EditorEvent
     data class DeleteClip(val clipId: String) : EditorEvent
     data class ApplyClipEffect(val clipId: String, val effect: EffectSpec?) : EditorEvent
     data class SetClipBlend(val clipId: String, val blend: BlendMode) : EditorEvent
@@ -169,7 +175,7 @@ internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrac
         }
     val overlayLayers = layers
         .filter { it.endMs > it.startMs }
-        .sortedBy { it.startMs }
+        .sortedWith(compareBy<Layer> { it.startMs }.thenBy { it.zIndex })
         .map { layer ->
             TimelineBlock(
                 id = layer.id,
@@ -181,19 +187,20 @@ internal fun List<Clip>.toTimelineTracks(layers: List<Layer>): List<TimelineTrac
                 speed = 1f,
                 title = layer.kind.label(),
                 style = layer.kind.timelineStyle(),
-                editable = false,
+                editable = true,
+                isLayer = true,
             )
         }
 
     return buildList {
         add(TimelineTrack(key = "video", style = TimelineStyle.VIDEO, blocks = video))
         addAll(audioTracks)
-        if (overlayLayers.isNotEmpty()) {
+        overlayLayers.forEach { layerBlock ->
             add(
                 TimelineTrack(
-                    key = "layer",
-                    style = TimelineStyle.TEXT,
-                    blocks = overlayLayers,
+                    key = "layer-${layerBlock.id}",
+                    style = layerBlock.style,
+                    blocks = listOf(layerBlock),
                 ),
             )
         }

@@ -2,6 +2,8 @@ package com.orbiter.feature.editor.timeline
 
 import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,25 +20,35 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.orbiter.core.media.ThumbnailStrip
 import com.orbiter.core.media.WaveformExtractor
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.timeline.TimelineTokens
@@ -48,12 +60,17 @@ import com.orbiter.feature.editor.TimelineStyle
 import com.orbiter.feature.editor.displayName
 import com.orbiter.feature.editor.isAudio
 import com.orbiter.feature.editor.shortLabel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val WAVEFORM_BUCKETS = 160
+private const val FLING_MIN_VELOCITY_PX_PER_SEC = 120f
+private const val FLING_FRICTION = 1.6f
 
 /**
  * The timeline as one drawing surface.
@@ -61,13 +78,14 @@ private const val WAVEFORM_BUCKETS = 160
  * The reference wraps a single `TimelineView` in a 2dp rounded frame and overlays a
  * 16dp bookmark strip holding a 70dp marker (`project_editor_timeline.xml`). There is no
  * list, so this composable also has no list: one Canvas, one pointerInput, one draw
- * order (rows, bodies, content, handles, playhead, ruler).
+ * order (rows, bodies, content, transitions, handles, playhead, ruler).
  */
 @Composable
 fun TimelineCanvas(
     uiState: EditorUiState,
     onEvent: (EditorEvent) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTransition: (String) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val ppsPx = with(density) { uiState.pixelsPerSecond.dp.toPx() }
@@ -77,6 +95,7 @@ fun TimelineCanvas(
     val handleSlopPx = with(density) { TimelineTokens.trimTouchSlop.toPx() }
     val playheadSlopPx = with(density) { TimelineTokens.playheadTouchSlop.toPx() }
     val minClipWidthPx = with(density) { TimelineTokens.minClipWidth.toPx() }
+    val transitionButtonPx = with(density) { TimelineTokens.transitionButtonLarge.toPx() }
 
     val displayDurationMs = uiState.displayDurationMs()
     val contentWidthPx = with(density) {
@@ -84,6 +103,9 @@ fun TimelineCanvas(
     }
 
     val scrollState = remember { mutableFloatStateOf(0f) }
+    val flingAnim = remember { Animatable(0f) }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
+    val coroutineScope = rememberCoroutineScope()
     val trimDelta = remember { mutableFloatStateOf(0f) }
     var trimEdge by remember { mutableStateOf(TimelineTrimEdge.NONE) }
     var moveDelta by remember { mutableStateOf(Offset.Zero) }
@@ -91,6 +113,7 @@ fun TimelineCanvas(
 
     val currentState = rememberUpdatedState(uiState)
     val currentOnEvent = rememberUpdatedState(onEvent)
+    val currentOnOpenTransition = rememberUpdatedState(onOpenTransition)
     val currentPpsPx = rememberUpdatedState(ppsPx)
 
     val handlesAlpha by animateFloatAsState(
@@ -102,6 +125,12 @@ fun TimelineCanvas(
     val context = LocalContext.current
     val waveformExtractor = remember(context) { WaveformExtractor(context) }
     val waveforms = remember { mutableStateMapOf<String, List<Float>>() }
+    val thumbnailStrip = remember(context) { ThumbnailStrip(context) }
+    val thumbnails = remember { mutableStateMapOf<String, List<ImageBitmap>>() }
+    val thumbHeightPx = with(density) {
+        (TimelineTokens.layerRowHeight - TimelineTokens.clipBorderInset * 2f).toPx()
+    }.roundToInt().coerceAtLeast(1)
+    val thumbnailFrameWidthPx = with(density) { TimelineTokens.thumbnailFrameWidth.toPx() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -144,10 +173,40 @@ fun TimelineCanvas(
             }
         }
 
+        // A filmstrip is decoded off the main thread, once per (clip, visible size bucket).
+        // Until it arrives the clip body is already painted flat, so there is never a hole.
+        val visibleThumbBlocks = uiState.tracks
+            .flatMap { track -> track.blocks }
+            .filter { block ->
+                !block.style.isAudio() &&
+                    block.sourceUri.isNotBlank() &&
+                    block.startMs <= visibleEndMs &&
+                    block.startMs + block.durationMs >= visibleStartMs
+            }
+            .distinctBy { it.id }
+        visibleThumbBlocks.forEach { block ->
+            val count = thumbnailCount(block, ppsPx, thumbnailFrameWidthPx)
+            val key = thumbnailKey(block, count, thumbHeightPx)
+            LaunchedEffect(key, block.trimStartMs, block.trimEndMs) {
+                if (!thumbnails.containsKey(key)) {
+                    val frames = thumbnailStrip.frames(
+                        context = context,
+                        sourceUri = block.sourceUri,
+                        count = count,
+                        thumbHeightPx = thumbHeightPx,
+                        startMs = block.trimStartMs,
+                        endMs = block.trimEndMs,
+                    )
+                    thumbnails[key] = frames.map { it.asImageBitmap() }
+                }
+            }
+        }
+
         // The playhead is the anchor: when the content is wider than the viewport the
         // surface scrolls under a fixed, centred playhead. The scroll lives in state and
         // is applied only in the draw phase, never through a scroll container.
         LaunchedEffect(uiState.playheadMs, ppsPx, viewportWidthPx, centered) {
+            if (flingJob?.isActive == true) return@LaunchedEffect
             scrollState.floatValue = if (centered) {
                 uiState.playheadMs / 1000f * ppsPx - viewportWidthPx / 2f
             } else {
@@ -161,6 +220,10 @@ fun TimelineCanvas(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        flingJob?.cancel()
+                        flingJob = null
+                        val velocityTracker = VelocityTracker()
+                        velocityTracker.addPosition(down.uptimeMillis, down.position)
                         val state = currentState.value
                         val pps = currentPpsPx.value
                         val viewport = currentViewportWidthPx.value
@@ -182,6 +245,7 @@ fun TimelineCanvas(
                                         handleSlopPx = handleSlopPx,
                             playheadSlopPx = playheadSlopPx,
                             rowHeightPx = rowHeightPx,
+                            transitionButtonPx = transitionButtonPx,
                         )
 
                         var moved = false
@@ -215,6 +279,7 @@ fun TimelineCanvas(
                                 event.changes.forEach { it.consume() }
                             } else if (pressed.size == 1) {
                                 val change = pressed.first()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
                                 val delta = change.position - lastPosition
                                 lastPosition = change.position
                                 if (
@@ -261,6 +326,8 @@ fun TimelineCanvas(
                                             moveDelta += delta
                                         }
 
+                                        is GestureTarget.Transition -> Unit
+
                                         GestureTarget.None -> Unit
                                     }
                                 }
@@ -273,6 +340,11 @@ fun TimelineCanvas(
                             when (target) {
                                 is GestureTarget.Move ->
                                     currentOnEvent.value(EditorEvent.SelectClip(target.block.id))
+
+                                is GestureTarget.Transition -> {
+                                    currentOnEvent.value(EditorEvent.SelectClip(target.block.id))
+                                    currentOnOpenTransition.value(target.block.id)
+                                }
 
                                 is GestureTarget.Trim ->
                                     currentOnEvent.value(EditorEvent.SelectClip(target.block.id))
@@ -358,17 +430,59 @@ fun TimelineCanvas(
                                         val rowDelta = (moveDelta.y / rowHeightPx).toInt()
                                         val newTrack = (rowIndex + rowDelta)
                                             .coerceIn(0, (stateAfter.tracks.size - 1).coerceAtLeast(0))
-                                        currentOnEvent.value(
-                                            EditorEvent.MoveClip(
-                                                target.block.id,
-                                                newStart,
-                                                newTrack,
-                                            ),
-                                        )
+                                        if (target.block.isLayer) {
+                                            currentOnEvent.value(
+                                                EditorEvent.MoveLayer(
+                                                    target.block.id,
+                                                    newStart,
+                                                    newTrack,
+                                                ),
+                                            )
+                                        } else {
+                                            currentOnEvent.value(
+                                                EditorEvent.MoveClip(
+                                                    target.block.id,
+                                                    newStart,
+                                                    newTrack,
+                                                ),
+                                            )
+                                        }
                                     }
                                 }
 
                                 else -> Unit
+                            }
+                        }
+
+                        // Momentum: a pan that ends while moving keeps scrolling and
+                        // decays with the reference's fling feel. The decay runs through
+                        // Animatable, never a fixed step per frame.
+                        if (!zoomed && moved && target is GestureTarget.Pan) {
+                            val velocityX = velocityTracker.calculateVelocity().x
+                            if (abs(velocityX) > FLING_MIN_VELOCITY_PX_PER_SEC) {
+                                val startScroll = scrollState.floatValue
+                                val maxScroll = (stateAfter.contentWidthPx(pps) - viewport)
+                                    .coerceAtLeast(0f)
+                                flingJob = coroutineScope.launch {
+                                    flingAnim.snapTo(startScroll)
+                                    flingAnim.animateDecay(
+                                        initialVelocity = -velocityX,
+                                        animationSpec = exponentialDecay(
+                                            frictionMultiplier = FLING_FRICTION,
+                                        ),
+                                    ) {
+                                        val newScroll = value.coerceIn(0f, maxScroll)
+                                        scrollState.floatValue = newScroll
+                                        val anchorX = if (isCentered) viewport / 2f else 0f
+                                        val newMs = ((newScroll + anchorX) / pps * 1000f)
+                                            .toLong()
+                                            .coerceIn(
+                                                0L,
+                                                currentState.value.displayDurationMs(),
+                                            )
+                                        currentOnEvent.value(EditorEvent.Seek(newMs, 0L))
+                                    }
+                                }
                             }
                         }
 
@@ -393,6 +507,9 @@ fun TimelineCanvas(
                 minClipWidthPx = minClipWidthPx,
                 rowHeightPx = rowHeightPx,
                 waveforms = waveforms,
+                thumbnails = thumbnails,
+                thumbHeightPx = thumbHeightPx,
+                thumbnailFrameWidthPx = thumbnailFrameWidthPx,
             )
         }
     }
@@ -412,6 +529,9 @@ private fun DrawScope.drawTimeline(
     minClipWidthPx: Float,
     rowHeightPx: Float,
     waveforms: Map<String, List<Float>>,
+    thumbnails: Map<String, List<ImageBitmap>>,
+    thumbHeightPx: Int,
+    thumbnailFrameWidthPx: Float,
 ) {
     val clipCorner = TimelineTokens.clipCornerRadius.toPx()
     val borderInset = TimelineTokens.clipBorderInset.toPx()
@@ -428,7 +548,8 @@ private fun DrawScope.drawTimeline(
         )
     }
 
-    // 2. Clip bodies.
+    // 2. Clip bodies, their content and badges in one visible pass. The geometry is
+    // computed once per block; nothing is remembered or mapped inside the draw lambda.
     state.tracks.forEachIndexed { index, track ->
         val rowTop = rulerHeightPx + index * rowHeightPx
         track.blocks.forEach { block ->
@@ -443,6 +564,9 @@ private fun DrawScope.drawTimeline(
                 trimDeltaPx = trimDeltaPx,
                 moveDelta = if (block.id == movingClipId) moveDelta else Offset.Zero,
             )
+            val right = geometry.left + geometry.width
+            if (right < 0f || geometry.left > size.width) return@forEach
+
             drawRoundRect(
                 color = block.style.fillColor().let { fill ->
                     if (block.isMuted) fill.copy(alpha = fill.alpha * 0.4f) else fill
@@ -451,24 +575,8 @@ private fun DrawScope.drawTimeline(
                 size = Size(geometry.width, rowHeightPx),
                 cornerRadius = CornerRadius(clipCorner),
             )
-        }
-    }
 
-    // 3. Clip content — thumbnail strip / waveform placeholders, inset from the edge.
-    state.tracks.forEachIndexed { index, track ->
-        val rowTop = rulerHeightPx + index * rowHeightPx
-        track.blocks.forEach { block ->
-            val geometry = blockGeometry(
-                block = block,
-                ppsPx = ppsPx,
-                scrollPx = scrollPx,
-                rowTop = rowTop,
-                minWidthPx = minClipWidthPx,
-                selected = block.id == state.selectedClipId,
-                trimEdge = trimEdge,
-                trimDeltaPx = trimDeltaPx,
-                moveDelta = if (block.id == movingClipId) moveDelta else Offset.Zero,
-            )
+            val count = thumbnailCount(block, ppsPx, thumbnailFrameWidthPx)
             drawClipContent(
                 block = block,
                 left = geometry.left,
@@ -476,12 +584,15 @@ private fun DrawScope.drawTimeline(
                 width = geometry.width,
                 height = rowHeightPx,
                 padding = itemPadding,
+                cornerRadius = clipCorner,
                 waveform = if (block.sourceUri.isBlank()) {
                     emptyList()
                 } else {
                     waveforms[block.sourceUri]
                 },
+                frames = thumbnails[thumbnailKey(block, count, thumbHeightPx)],
             )
+
             if (block.id == state.selectedClipId) {
                 drawRoundRect(
                     color = OrbiterPalette.Accent,
@@ -497,42 +608,35 @@ private fun DrawScope.drawTimeline(
                     style = Stroke(width = TimelineTokens.selectionBorderWidth.toPx()),
                 )
             }
-        }
-    }
 
-    // 4. Effect and blend badges, after the clip body and before the trim handles.
-    state.tracks.forEachIndexed { index, track ->
-        val rowTop = rulerHeightPx + index * rowHeightPx
-        track.blocks.forEach { block ->
             if (
-                block.effect == null &&
-                block.blend == BlendMode.NORMAL &&
-                !block.isMuted
+                block.effect != null ||
+                block.blend != BlendMode.NORMAL ||
+                block.isMuted
             ) {
-                return@forEach
+                drawClipBadges(
+                    block = block,
+                    left = geometry.left,
+                    top = geometry.top,
+                    width = geometry.width,
+                    height = rowHeightPx,
+                )
             }
-            val geometry = blockGeometry(
-                block = block,
-                ppsPx = ppsPx,
-                scrollPx = scrollPx,
-                rowTop = rowTop,
-                minWidthPx = minClipWidthPx,
-                selected = block.id == state.selectedClipId,
-                trimEdge = trimEdge,
-                trimDeltaPx = trimDeltaPx,
-                moveDelta = if (block.id == movingClipId) moveDelta else Offset.Zero,
-            )
-            drawClipBadges(
-                block = block,
-                left = geometry.left,
-                top = geometry.top,
-                width = geometry.width,
-                height = rowHeightPx,
-            )
         }
     }
 
-    // 5. Trim handles on the selected clip — fade, never pop in.
+    // 3. Transitions sit between adjacent clips, painted after the clip bodies.
+    drawTransitions(
+        state = state,
+        scrollPx = scrollPx,
+        ppsPx = ppsPx,
+        rulerHeightPx = rulerHeightPx,
+        rowHeightPx = rowHeightPx,
+        minClipWidthPx = minClipWidthPx,
+        clipCorner = clipCorner,
+    )
+
+    // 4. Trim handles on the selected clip — fade, never pop in.
     if (handlesAlpha > 0.01f) {
         val selected = state.tracks.firstNotNullOfOrNull { track ->
             track.blocks.firstOrNull { it.id == state.selectedClipId }
@@ -717,7 +821,9 @@ private fun DrawScope.drawClipContent(
     width: Float,
     height: Float,
     padding: Float,
+    cornerRadius: Float,
     waveform: List<Float>?,
+    frames: List<ImageBitmap>?,
 ) {
     val contentLeft = left + padding
     val contentTop = top + padding
@@ -776,21 +882,153 @@ private fun DrawScope.drawClipContent(
                 atStart = false,
             )
         }
-    } else {
-        val frameWidth = TimelineTokens.thumbnailFrameWidth.toPx()
-        var x = contentLeft
-        var frame = 0
-        while (x < contentLeft + contentWidth) {
-            val w = minOf(frameWidth, contentLeft + contentWidth - x)
-            drawRect(
-                color = Color.White.copy(alpha = if (frame % 2 == 0) 0.10f else 0.05f),
-                topLeft = Offset(x, contentTop),
-                size = Size(w, contentHeight),
+        return
+    }
+
+    // A clip is its filmstrip. Until the strip arrives the coloured body underneath
+    // remains visible; an empty list is never painted as a hole.
+    if (frames.isNullOrEmpty()) return
+    val clip = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = contentLeft,
+                top = contentTop,
+                right = contentLeft + contentWidth,
+                bottom = contentTop + contentHeight,
+                cornerRadius = CornerRadius(cornerRadius),
+            ),
+        )
+    }
+    clipPath(clip) {
+        val slotWidth = contentWidth / frames.size
+        frames.forEachIndexed { index, frame ->
+            val x = contentLeft + index * slotWidth
+            val w = minOf(slotWidth, contentLeft + contentWidth - x).coerceAtLeast(1f)
+            drawImage(
+                image = frame,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(frame.width, frame.height),
+                dstOffset = IntOffset(x.roundToInt(), contentTop.roundToInt()),
+                dstSize = IntSize(w.roundToInt(), contentHeight.roundToInt()),
+                filterQuality = FilterQuality.Low,
             )
-            x += w
-            frame++
         }
     }
+}
+
+private fun thumbnailCount(
+    block: TimelineBlock,
+    ppsPx: Float,
+    frameWidthPx: Float,
+): Int {
+    val widthPx = block.durationMs / 1000f * ppsPx
+    return ceil(widthPx / frameWidthPx.coerceAtLeast(1f))
+        .toInt()
+        .coerceIn(1, 48)
+}
+
+private fun thumbnailKey(
+    block: TimelineBlock,
+    count: Int,
+    thumbHeightPx: Int,
+): String = "${block.id}|${block.sourceUri}|$count|$thumbHeightPx"
+
+private fun DrawScope.drawTransitions(
+    state: EditorUiState,
+    scrollPx: Float,
+    ppsPx: Float,
+    rulerHeightPx: Float,
+    rowHeightPx: Float,
+    minClipWidthPx: Float,
+    clipCorner: Float,
+) {
+    val inset = TimelineTokens.clipBorderInset.toPx()
+    val buttonPx = TimelineTokens.transitionButtonLarge.toPx()
+    val smallPx = TimelineTokens.transitionButtonSmall.toPx()
+
+    state.tracks.forEachIndexed { index, track ->
+        val rowTop = rulerHeightPx + index * rowHeightPx
+        val ordered = track.blocks.sortedBy { it.startMs }
+        for (i in 0 until ordered.size - 1) {
+            val first = ordered[i]
+            val second = ordered[i + 1]
+            if (first.transition == null && second.transition == null) continue
+            val firstGeometry = blockGeometry(
+                block = first,
+                ppsPx = ppsPx,
+                scrollPx = scrollPx,
+                rowTop = rowTop,
+                minWidthPx = minClipWidthPx,
+                selected = false,
+                trimEdge = TimelineTrimEdge.NONE,
+                trimDeltaPx = 0f,
+                moveDelta = Offset.Zero,
+            )
+            val secondGeometry = blockGeometry(
+                block = second,
+                ppsPx = ppsPx,
+                scrollPx = scrollPx,
+                rowTop = rowTop,
+                minWidthPx = minClipWidthPx,
+                selected = false,
+                trimEdge = TimelineTrimEdge.NONE,
+                trimDeltaPx = 0f,
+                moveDelta = Offset.Zero,
+            )
+            val range = transitionRange(
+                firstLeft = firstGeometry.left,
+                firstWidth = firstGeometry.width,
+                secondLeft = secondGeometry.left,
+                secondWidth = secondGeometry.width,
+                buttonPx = buttonPx,
+            )
+            val transitionLeft = range[0]
+            val transitionRight = range[1]
+            if (transitionRight - transitionLeft <= 0f) continue
+            drawRoundRect(
+                color = TimelineTokens.transitionArea,
+                topLeft = Offset(transitionLeft, rowTop + inset),
+                size = Size(transitionRight - transitionLeft, rowHeightPx - inset * 2f),
+                cornerRadius = CornerRadius(clipCorner),
+            )
+            drawRoundRect(
+                color = TimelineTokens.transitionBorder,
+                topLeft = Offset(transitionLeft, rowTop + inset),
+                size = Size(transitionRight - transitionLeft, rowHeightPx - inset * 2f),
+                cornerRadius = CornerRadius(clipCorner),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            val centreX = (transitionLeft + transitionRight) / 2f
+            val centreY = rowTop + rowHeightPx / 2f
+            val radius = minOf(buttonPx, smallPx, rowHeightPx) / 2f
+            drawCircle(
+                color = TimelineTokens.transitionArea,
+                radius = radius,
+                center = Offset(centreX, centreY),
+            )
+            drawCircle(
+                color = TimelineTokens.transitionBorder,
+                radius = radius,
+                center = Offset(centreX, centreY),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+    }
+}
+
+private fun transitionRange(
+    firstLeft: Float,
+    firstWidth: Float,
+    secondLeft: Float,
+    secondWidth: Float,
+    buttonPx: Float,
+): FloatArray {
+    val overlapLeft = max(firstLeft, secondLeft)
+    val overlapRight = minOf(firstLeft + firstWidth, secondLeft + secondWidth)
+    if (overlapRight > overlapLeft) return floatArrayOf(overlapLeft, overlapRight)
+    val boundary = firstLeft + firstWidth
+    val half = (buttonPx / 2f).coerceAtLeast(1f)
+    return floatArrayOf(boundary - half, boundary + half)
 }
 
 private fun DrawScope.drawFadeTriangle(
@@ -922,6 +1160,7 @@ private sealed interface GestureTarget {
     data object None : GestureTarget
     data class Trim(val block: TimelineBlock, val edge: TimelineTrimEdge) : GestureTarget
     data class Move(val block: TimelineBlock) : GestureTarget
+    data class Transition(val block: TimelineBlock) : GestureTarget
 }
 
 private enum class TimelineTrimEdge {
@@ -940,6 +1179,7 @@ private fun resolveGestureTarget(
     rowHeightPx: Float,
     handleSlopPx: Float,
     playheadSlopPx: Float,
+    transitionButtonPx: Float,
 ): GestureTarget {
     // Priority 1: the playhead wins nearest to it.
     if (abs(position.x - playheadX) <= playheadSlopPx) {
@@ -969,7 +1209,33 @@ private fun resolveGestureTarget(
         }
     }
 
-    // Priority 3: a clip body moves (and selects).
+    // Priority 3: a transition marker between two clips opens its sheet.
+    state.tracks.forEachIndexed { rowIndex, track ->
+        val rowTop = rulerHeightPx + rowIndex * rowHeightPx
+        if (position.y < rowTop || position.y > rowTop + rowHeightPx) return@forEachIndexed
+        val ordered = track.blocks.sortedBy { it.startMs }
+        for (index in 0 until ordered.size - 1) {
+            val first = ordered[index]
+            val second = ordered[index + 1]
+            if (first.transition == null && second.transition == null) continue
+            val firstLeft = first.startMs / 1000f * ppsPx - scrollPx
+            val firstWidth = (first.durationMs / 1000f * ppsPx).coerceAtLeast(1f)
+            val secondLeft = second.startMs / 1000f * ppsPx - scrollPx
+            val secondWidth = (second.durationMs / 1000f * ppsPx).coerceAtLeast(1f)
+            val range = transitionRange(
+                firstLeft = firstLeft,
+                firstWidth = firstWidth,
+                secondLeft = secondLeft,
+                secondWidth = secondWidth,
+                buttonPx = transitionButtonPx,
+            )
+            if (position.x in range[0]..range[1]) {
+                return GestureTarget.Transition(first.transition?.let { first } ?: second)
+            }
+        }
+    }
+
+    // Priority 4: a clip body moves (and selects).
     state.tracks.forEachIndexed { rowIndex, track ->
         val rowTop = rulerHeightPx + rowIndex * rowHeightPx
         if (position.y >= rowTop && position.y <= rowTop + rowHeightPx) {
@@ -983,7 +1249,7 @@ private fun resolveGestureTarget(
         }
     }
 
-    // Priority 4: everywhere else pans.
+    // Priority 5: everywhere else pans.
     return GestureTarget.Pan
 }
 
