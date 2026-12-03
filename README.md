@@ -11,6 +11,7 @@ A clean-room Android video editor that follows the product surface documented in
 | M2 — project model and persistence | Verified (build/tests) | Immutable model, Room schema with exported schema, repository round-trip tests, dashboard with create/rename/delete. |
 | M3 — the editor screen | Implemented, awaiting CI | MVI editor with preview, transport, single-surface timeline (continuous scroll, centred-playhead scrubbing, pinch zoom, trim handles), reference-timed motion, tool tray and photo picker. Device rendering UNVERIFIED. |
 | M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
+| M6 — audio | Implemented, awaiting CI | Per-clip volume, fade-in/out and mute persisted in Room; waveform extraction and timeline drawing; one audio sheet for both Audio and Volume. Device audio and real-file waveform extraction UNVERIFIED. |
 
 ## What works in M3
 
@@ -72,6 +73,21 @@ audio/text tracks below it; and a horizontally scrolling icon-and-label tool tra
 the bottom. Everything uses the dark palette from `SPEC.md` — no purple theme, no
 default Material blue.
 
+## What works in M6
+
+- `Clip` carries `fadeInMs`, `fadeOutMs` and `isMuted`; the Room entity, mapper and a
+  `2 → 3` migration add the columns without destructive fallback.
+- `WaveformExtractor` decodes an audio track to 16-bit PCM with `MediaExtractor` +
+  `MediaCodec`, buckets it by maximum absolute sample and caches by (uri, buckets). A
+  source with no audio track returns an empty list.
+- `TimelineCanvas` decodes only visible audio clips, remembers the peaks by uri, and draws
+  them in the music/voice colour. Loading clips keep a flat centre line. Muted clips draw
+  at 40% with an "M" badge, and fade regions are triangles sized by fade / duration.
+- The Audio and Volume tools open one sheet with volume (0–200%), fade-in/out (0–5000 ms)
+  and a mute switch. Sliders commit once per gesture so each change is one undo entry.
+- Playback applies per-clip gain with a Media3 `AudioProcessor` and the fade envelope as a
+  `player.volume` ramp from the existing frame tick.
+
 ## Verification
 
 The local gate is:
@@ -119,3 +135,7 @@ following runtime behaviours are **UNVERIFIED**:
   sequence, the visible video surface, seeking/scrubbing and audio output are **UNVERIFIED**.
   The code is wired to the Media3 1.5.1 `CompositionPlayer` and reads correctly, but the
   preview was not observed on a device.
+- **M6 audio** — no real media file is available in this tree, so waveform extraction was
+  not run against a real source; it is covered by a synthetic-buffer bucketing test and the
+  fade math tests. Audio gain/fade playback, the 40% mute rendering and the fade triangles
+  need a device and are **UNVERIFIED**.

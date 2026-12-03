@@ -64,7 +64,19 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
 
                 items += applyPreviewEffects(
                     MediaItem.Builder()
+                        .setMediaId(clip.id)
                         .setUri(clip.sourceUri)
+                        .setTag(
+                            ClipAudioInfo(
+                                clipId = clip.id,
+                                startMs = clip.startMs.coerceAtLeast(0L),
+                                durationMs = clip.timelineDurationMs.coerceAtLeast(0L),
+                                volumePercent = clip.volumePercent,
+                                fadeInMs = clip.fadeInMs,
+                                fadeOutMs = clip.fadeOutMs,
+                                isMuted = clip.isMuted,
+                            ),
+                        )
                         .setClippingConfiguration(
                             MediaItem.ClippingConfiguration.Builder()
                                 .setStartPositionMs(trimStartMs)
@@ -89,7 +101,11 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
      * [previewCompositionPlayer], because a [Composition] is consumed by [CompositionPlayer]
      * in Media3 1.5.x, not by [ExoPlayer] directly.
      */
-    fun previewPlayer(context: Context): ExoPlayer = ExoPlayer.Builder(context)
+    fun previewPlayer(
+        context: Context,
+        gainProcessor: GainAudioProcessor = GainAudioProcessor(),
+    ): ExoPlayer = ExoPlayer.Builder(context)
+        .setRenderersFactory(GainRenderersFactory(context, gainProcessor))
         .setHandleAudioBecomingNoisy(false)
         .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ false)
         .build()

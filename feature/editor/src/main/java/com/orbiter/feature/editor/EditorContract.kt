@@ -38,6 +38,11 @@ data class TimelineBlock(
     val title: String,
     val style: TimelineStyle,
     val editable: Boolean,
+    val sourceUri: String = "",
+    val volumePercent: Int = 100,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L,
+    val isMuted: Boolean = false,
     val effect: EffectSpec? = null,
     val blend: BlendMode = BlendMode.NORMAL,
     val opacity: Float = 1f,
@@ -138,6 +143,10 @@ sealed interface EditorEvent {
     data class ApplyClipEffect(val clipId: String, val effect: EffectSpec?) : EditorEvent
     data class SetClipBlend(val clipId: String, val blend: BlendMode) : EditorEvent
     data class SetClipOpacity(val clipId: String, val opacity: Float) : EditorEvent
+    data class SetClipVolume(val clipId: String, val volumePercent: Int) : EditorEvent
+    data class SetClipFadeIn(val clipId: String, val fadeInMs: Long) : EditorEvent
+    data class SetClipFadeOut(val clipId: String, val fadeOutMs: Long) : EditorEvent
+    data class SetClipMuted(val clipId: String, val isMuted: Boolean) : EditorEvent
     data class ApplyTransition(val clipId: String, val transition: TransitionType?) : EditorEvent
     data class Zoom(val pixelsPerSecond: Float) : EditorEvent
     data class ToolPressed(val tool: EditorTool) : EditorEvent
@@ -226,8 +235,21 @@ private fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = Timeline
     title = sourceUri.substringAfterLast('/').ifEmpty { "Clip" },
     style = style,
     editable = true,
+    sourceUri = sourceUri,
+    volumePercent = volumePercent,
+    fadeInMs = fadeInMs,
+    fadeOutMs = fadeOutMs,
+    isMuted = isMuted,
     effect = effect,
     blend = blend,
     opacity = opacity,
     transition = transition,
 )
+
+internal fun TimelineStyle.isAudio(): Boolean = when (this) {
+    TimelineStyle.AUDIO,
+    TimelineStyle.AUDIO_MUSIC,
+    TimelineStyle.AUDIO_VOICE,
+    TimelineStyle.AUDIO_OTHER -> true
+    else -> false
+}

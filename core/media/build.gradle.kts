@@ -30,5 +30,7 @@ dependencies {
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
 
+    implementation(libs.kotlinx.coroutines.core)
+
     testImplementation(libs.junit)
 }

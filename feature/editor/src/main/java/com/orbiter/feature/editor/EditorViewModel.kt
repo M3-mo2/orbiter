@@ -201,6 +201,10 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.ApplyClipEffect -> applyClipEffect(event)
             is EditorEvent.SetClipBlend -> setClipBlend(event)
             is EditorEvent.SetClipOpacity -> setClipOpacity(event)
+            is EditorEvent.SetClipVolume -> setClipVolume(event)
+            is EditorEvent.SetClipFadeIn -> setClipFadeIn(event)
+            is EditorEvent.SetClipFadeOut -> setClipFadeOut(event)
+            is EditorEvent.SetClipMuted -> setClipMuted(event)
             is EditorEvent.ApplyTransition -> applyTransition(event)
             is EditorEvent.Zoom -> updateState {
                 it.copy(
@@ -467,6 +471,53 @@ class EditorViewModel @Inject constructor(
             if (clip.opacity == opacity) return@launch
             pushUndo()
             repository.updateClip(clip.copy(opacity = opacity))
+            updateHistoryFlags()
+        }
+    }
+
+    private fun setClipVolume(event: EditorEvent.SetClipVolume) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val volume = event.volumePercent.coerceIn(0, Clip.MAX_VOLUME_PERCENT)
+            if (clip.volumePercent == volume) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(volumePercent = volume))
+            updateHistoryFlags()
+        }
+    }
+
+    private fun setClipFadeIn(event: EditorEvent.SetClipFadeIn) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val fade = event.fadeInMs.coerceIn(0L, Clip.MAX_FADE_MS)
+            if (clip.fadeInMs == fade) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(fadeInMs = fade))
+            updateHistoryFlags()
+        }
+    }
+
+    private fun setClipFadeOut(event: EditorEvent.SetClipFadeOut) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val fade = event.fadeOutMs.coerceIn(0L, Clip.MAX_FADE_MS)
+            if (clip.fadeOutMs == fade) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(fadeOutMs = fade))
+            updateHistoryFlags()
+        }
+    }
+
+    private fun setClipMuted(event: EditorEvent.SetClipMuted) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            if (clip.isMuted == event.isMuted) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(isMuted = event.isMuted))
             updateHistoryFlags()
         }
     }
