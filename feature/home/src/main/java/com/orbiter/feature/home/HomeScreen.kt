@@ -45,17 +45,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +76,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Project
+import com.orbiter.core.ui.component.OrbiterButton
+import com.orbiter.core.ui.component.OrbiterButtonVariant
+import com.orbiter.core.ui.component.OrbiterDialog
+import com.orbiter.core.ui.component.OrbiterSnackbar
+import com.orbiter.core.ui.component.OrbiterTabRow
+import com.orbiter.core.ui.component.OrbiterTextField
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.theme.OrbiterTheme
 import java.text.SimpleDateFormat
@@ -124,6 +126,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     var entered by remember { mutableStateOf(false) }
+    var libraryTab by rememberSaveable { mutableStateOf(1) }
     LaunchedEffect(Unit) { entered = true }
 
     val contentAlpha by animateFloatAsState(
@@ -159,6 +162,18 @@ fun HomeScreen(
             PrimaryActionCard(onClick = { onEvent(HomeEvent.NewProject) })
             Spacer(modifier = Modifier.height(8.dp))
 
+            if (!uiState.isLoading && uiState.projects.isNotEmpty()) {
+                OrbiterTabRow(
+                    tabs = listOf("Recent", "All"),
+                    selectedIndex = libraryTab,
+                    onSelected = { libraryTab = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home.tabs"),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
             when {
                 uiState.isLoading -> LoadingState()
                 uiState.projects.isEmpty() -> EmptyStateCard(
@@ -166,20 +181,23 @@ fun HomeScreen(
                 )
 
                 else -> {
-                    val sections = listOf(
-                        HomeSectionData(
-                            title = "Recent projects",
-                            icon = Icons.Default.Star,
-                            projects = uiState.projects.take(3),
-                            cardTag = "recent-project-card",
-                        ),
-                        HomeSectionData(
-                            title = "Projects",
-                            icon = Icons.Default.Home,
-                            projects = uiState.projects,
-                            cardTag = "project-card",
-                        ),
+                    val recentSection = HomeSectionData(
+                        title = "Recent projects",
+                        icon = Icons.Default.Star,
+                        projects = uiState.projects.take(3),
+                        cardTag = "recent-project-card",
                     )
+                    val allSection = HomeSectionData(
+                        title = "Projects",
+                        icon = Icons.Default.Home,
+                        projects = uiState.projects,
+                        cardTag = "project-card",
+                    )
+                    val sections = if (libraryTab == 0) {
+                        listOf(recentSection)
+                    } else {
+                        listOf(recentSection, allSection)
+                    }
                     sections.forEachIndexed { index, section ->
                         StaggeredSection(index = index) {
                             ProjectSection(
@@ -191,6 +209,17 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        uiState.snackbarMessage?.let { message ->
+            OrbiterSnackbar(
+                message = message,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .testTag("home.snackbar"),
+                actionLabel = "Dismiss",
+                onAction = { onEvent(HomeEvent.DismissSnackbar) },
+            )
         }
     }
 
@@ -210,30 +239,30 @@ fun HomeScreen(
                 onConfirm = { onEvent(HomeEvent.ConfirmRename(dialog.projectId, it)) },
             )
 
-            is HomeDialog.Delete -> AlertDialog(
+            is HomeDialog.Delete -> OrbiterDialog(
+                title = "Delete project?",
                 onDismissRequest = { onEvent(HomeEvent.DismissDialog) },
-                title = { Text(text = "Delete project?") },
-                text = {
-                    Text(
-                        text = "\"${dialog.name}\" and every clip inside it will be removed. " +
-                            "This cannot be undone.",
+                modifier = Modifier.testTag("home.dialog"),
+                body = "\"${dialog.name}\" and every clip inside it will be removed. " +
+                    "This cannot be undone.",
+                buttons = {
+                    OrbiterButton(
+                        text = "Cancel",
+                        onClick = { onEvent(HomeEvent.DismissDialog) },
+                        variant = OrbiterButtonVariant.Secondary,
+                        modifier = Modifier.testTag("home.dialog-cancel"),
                     )
-                },
-                confirmButton = {
-                    TextButton(
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OrbiterButton(
+                        text = "Delete",
                         onClick = { onEvent(HomeEvent.ConfirmDelete(dialog.projectId)) },
-                    ) {
-                        Text(text = "Delete")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { onEvent(HomeEvent.DismissDialog) }) {
-                        Text(text = "Cancel")
-                    }
+                        modifier = Modifier.testTag("home.dialog-confirm"),
+                    )
                 },
             )
         }
     }
+
 }
 
 @Composable
@@ -601,9 +630,11 @@ private fun EmptyStateCard(onNewProject: () -> Unit) {
                 color = OrbiterPalette.Muted,
             )
             Spacer(modifier = Modifier.height(16.dp))
-            Button(onClick = onNewProject) {
-                Text(text = "New project")
-            }
+            OrbiterButton(
+                text = "New project",
+                onClick = onNewProject,
+                modifier = Modifier.testTag("home.empty-button"),
+            )
         }
     }
 }
@@ -628,28 +659,45 @@ private fun ProjectActionsDialog(
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    AlertDialog(
+    OrbiterDialog(
+        title = dialog.name,
         onDismissRequest = onDismiss,
-        title = { Text(text = dialog.name) },
-        text = {
-            Column {
-                Text(text = "What would you like to do with this project?")
-                Spacer(modifier = Modifier.height(8.dp))
-                TextButton(onClick = onRename) {
-                    Text(text = "Rename")
-                }
-                TextButton(onClick = onDuplicate) {
-                    Text(text = "Duplicate")
-                }
-                TextButton(onClick = onDelete) {
-                    Text(text = "Delete")
-                }
-            }
+        modifier = Modifier.testTag("home.dialog"),
+        body = "What would you like to do with this project?",
+        buttons = {
+            OrbiterButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                variant = OrbiterButtonVariant.Secondary,
+                modifier = Modifier.testTag("home.dialog-cancel"),
+            )
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = "Cancel")
-            }
+        content = {
+            OrbiterButton(
+                text = "Rename",
+                onClick = onRename,
+                variant = OrbiterButtonVariant.Secondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home.action-rename"),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OrbiterButton(
+                text = "Duplicate",
+                onClick = onDuplicate,
+                variant = OrbiterButtonVariant.Secondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home.action-duplicate"),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OrbiterButton(
+                text = "Delete",
+                onClick = onDelete,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home.action-delete"),
+            )
         },
     )
 }
@@ -662,29 +710,34 @@ private fun RenameDialog(
 ) {
     var name by rememberSaveable(dialog.projectId) { mutableStateOf(dialog.currentName) }
 
-    AlertDialog(
+    OrbiterDialog(
+        title = "Rename project",
         onDismissRequest = onDismiss,
-        title = { Text(text = "Rename project") },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                singleLine = true,
-                label = { Text(text = "Name") },
+        modifier = Modifier.testTag("home.dialog"),
+        buttons = {
+            OrbiterButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                variant = OrbiterButtonVariant.Secondary,
+                modifier = Modifier.testTag("home.dialog-cancel"),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            OrbiterButton(
+                text = "Rename",
+                onClick = { onConfirm(name) },
+                enabled = name.isNotBlank(),
+                modifier = Modifier.testTag("home.dialog-confirm"),
             )
         },
-        confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank(),
-                onClick = { onConfirm(name) },
-            ) {
-                Text(text = "Rename")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = "Cancel")
-            }
+        content = {
+            OrbiterTextField(
+                value = name,
+                onValueChange = { name = it },
+                hint = "Name",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home.rename-field"),
+            )
         },
     )
 }

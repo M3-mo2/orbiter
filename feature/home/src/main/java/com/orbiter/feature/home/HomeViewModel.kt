@@ -59,6 +59,7 @@ class HomeViewModel @Inject constructor(
 
             is HomeEvent.ConfirmRename -> confirmRename(event.projectId, event.name)
             is HomeEvent.ConfirmDelete -> confirmDelete(event.projectId)
+            HomeEvent.DismissSnackbar -> _uiState.update { it.copy(snackbarMessage = null) }
             HomeEvent.NavigationHandled -> _uiState.update {
                 it.copy(navigateToProjectId = null)
             }
@@ -77,7 +78,9 @@ class HomeViewModel @Inject constructor(
                     defaultTransitionMs = source.defaultTransitionMs,
                 )
             }
-            _uiState.update { it.copy(dialog = null) }
+            _uiState.update {
+                it.copy(dialog = null, snackbarMessage = "Project duplicated")
+            }
         }
     }
 
@@ -86,14 +89,18 @@ class HomeViewModel @Inject constructor(
             if (name.isNotBlank()) {
                 renameProject(projectId, name)
             }
-            _uiState.update { it.copy(dialog = null) }
+            _uiState.update {
+                it.copy(dialog = null, snackbarMessage = "Project renamed")
+            }
         }
     }
 
     private fun confirmDelete(projectId: String) {
         viewModelScope.launch {
             deleteProject(projectId)
-            _uiState.update { it.copy(dialog = null) }
+            _uiState.update {
+                it.copy(dialog = null, snackbarMessage = "Project deleted")
+            }
         }
     }
 

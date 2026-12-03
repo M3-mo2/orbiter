@@ -25,14 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -45,10 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +49,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.ImageFit
+import com.orbiter.core.ui.component.OrbiterButton
+import com.orbiter.core.ui.component.OrbiterTextField
+import com.orbiter.core.ui.component.OrbiterToolbar
 import com.orbiter.core.ui.theme.OrbiterPalette
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -106,8 +102,11 @@ fun CreateProjectScreen(
             .background(OrbiterPalette.Background)
             .testTag("create-project-screen"),
     ) {
-        CreateProjectToolbar(
-            onClose = { onEvent(CreateProjectEvent.Close) },
+        OrbiterToolbar(
+            title = "New project",
+            leadingIcon = Icons.Default.Close,
+            onLeadingClick = { onEvent(CreateProjectEvent.Close) },
+            modifier = Modifier.testTag("create.toolbar"),
         )
         Column(
             modifier = Modifier
@@ -121,38 +120,14 @@ fun CreateProjectScreen(
                 color = OrbiterPalette.AccentMuted,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            BasicTextField(
+            OrbiterTextField(
                 value = uiState.name,
                 onValueChange = { onEvent(CreateProjectEvent.SetName(it)) },
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = OrbiterPalette.OnBackground,
-                    fontSize = 16.sp,
-                ),
-                cursorBrush = SolidColor(OrbiterPalette.Accent),
+                hint = "Project name",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(OrbiterPalette.Surface)
-                    .padding(horizontal = 12.dp)
                     .focusRequester(focusRequester)
                     .testTag("project-name-field"),
-                decorationBox = { innerTextField ->
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (uiState.name.isEmpty()) {
-                            Text(
-                                text = "Project name",
-                                fontSize = 16.sp,
-                                color = OrbiterPalette.Muted,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
             )
             Spacer(modifier = Modifier.height(20.dp))
             Text(
@@ -250,51 +225,14 @@ fun CreateProjectScreen(
                 }
             }
         }
-        Button(
+        OrbiterButton(
+            text = "Create",
             onClick = { onEvent(CreateProjectEvent.Create) },
             enabled = !uiState.isCreating,
+            loading = uiState.isCreating,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
                 .testTag("create-project-button"),
-            shape = RoundedCornerShape(0.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = OrbiterPalette.Accent,
-                contentColor = OrbiterPalette.OnAccent,
-                disabledContainerColor = OrbiterPalette.Selected,
-                disabledContentColor = OrbiterPalette.Muted,
-            ),
-        ) {
-            Text(
-                text = if (uiState.isCreating) "Creating" else "Create",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CreateProjectToolbar(onClose: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .background(OrbiterPalette.Surface),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onClose) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Close",
-                tint = OrbiterPalette.OnBackground,
-            )
-        }
-        Text(
-            text = "New project",
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = OrbiterPalette.OnBackground,
         )
     }
 }

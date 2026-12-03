@@ -79,3 +79,12 @@ feat(ui): the reference's component shapes — pills, 14 dp fields, flush snackb
 
 Body: the table above with each value and the file it came from, and the list of files whose
 ad-hoc styling was replaced.
+
+## File ownership (a parallel agent owns the browser and the editor screen this round)
+
+Do **not** edit any file under `feature/editor/`. Another agent is rewriting the editor's media
+browser in that directory at the same time and two writers there guarantees a merge nobody can
+resolve. Route the components through `feature/home`, `feature/projects`/`feature/create`, and any
+dialog or sheet that lives outside `feature/editor`. Where the editor needs a component, add the
+component to `core/ui` and leave a `TODO(b3-editor)` comment naming the call site; the parent will
+finish that wiring after the merge.
