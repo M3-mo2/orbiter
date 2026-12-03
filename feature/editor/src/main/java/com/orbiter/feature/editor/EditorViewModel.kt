@@ -60,6 +60,7 @@ class EditorViewModel @Inject constructor(
     private var currentClips: List<Clip> = emptyList()
     private var currentAspectRatio: AspectRatio = AspectRatio.RATIO_16_9
     private var exportJob: Job? = null
+    private val clipOptionOverrides = mutableMapOf<String, ClipOptionOverride>()
 
     private val undoStack = ArrayDeque<EditorSnapshot>()
     private val redoStack = ArrayDeque<EditorSnapshot>()
@@ -75,6 +76,7 @@ class EditorViewModel @Inject constructor(
         exporter.cancel()
         exportJob = null
         currentClips = emptyList()
+        clipOptionOverrides.clear()
         playlistJob?.cancel()
         playlistGeneration++
         seekGeneration = 0L
@@ -129,7 +131,15 @@ class EditorViewModel @Inject constructor(
     private fun applyGraph(graph: ProjectGraph) {
         currentClips = graph.clips
         currentAspectRatio = graph.project.aspectRatio
+        clipOptionOverrides.keys.retainAll(graph.clips.mapTo(mutableSetOf()) { it.id })
         val tracks = graph.clips.toTimelineTracks(graph.layers)
+            .map { track ->
+                track.copy(
+                    blocks = track.blocks.map { block ->
+                        block.withOverride(clipOptionOverrides[block.id])
+                    },
+                )
+            }
         val total = timelineEnd(graph.clips, graph.layers, graph.project)
         val current = _uiState.value
         val selection = current.selectedClipId?.takeIf { id ->
@@ -244,6 +254,12 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.SetClipFadeOut -> setClipFadeOut(event)
             is EditorEvent.SetClipMuted -> setClipMuted(event)
             is EditorEvent.ApplyTransition -> applyTransition(event)
+            is EditorEvent.SetAspectRatio -> setAspectRatio(event.aspectRatio)
+            is EditorEvent.RotateClip -> rotateClip(event)
+            is EditorEvent.FlipClip -> flipClip(event)
+            is EditorEvent.SetClipColor -> setClipColor(event)
+            is EditorEvent.SetClipTint -> setClipTint(event)
+            is EditorEvent.SetClipReversed -> setClipReversed(event)
             is EditorEvent.Zoom -> updateState {
                 it.copy(
                     pixelsPerSecond = event.pixelsPerSecond.coerceIn(
@@ -961,6 +977,121 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Crop and the project-level ratios both drive the output frame. Changing it is one
+     * undo step, and the preview reads the same field so its aspect follows at once.
+     */
+    private fun setAspectRatio(aspectRatio: AspectRatio?) {
+        val id = projectId ?: return
+        val next = aspectRatio ?: AspectRatio.RATIO_16_9
+        viewModelScope.launch {
+            val project = repository.getProject(id) ?: return@launch
+            if (project.aspectRatio != next) {
+                pushUndo()
+                repository.updateProject(project.copy(aspectRatio = next))
+                updateHistoryFlags()
+            }
+            currentAspectRatio = next
+            updateState { it.copy(aspectRatio = next) }
+        }
+    }
+
+    private fun rotateClip(event: EditorEvent.RotateClip) {
+        updateBlock(event.clipId) { block ->
+            block.copy(
+                rotationQuarterTurns = (block.rotationQuarterTurns + event.quarterTurnsDelta) and 3,
+            )
+        }
+    }
+
+    private fun flipClip(event: EditorEvent.FlipClip) {
+        updateBlock(event.clipId) { block ->
+            if (event.horizontal) {
+                block.copy(flipHorizontal = !block.flipHorizontal)
+            } else {
+                block.copy(flipVertical = !block.flipVertical)
+            }
+        }
+    }
+
+    private fun setClipColor(event: EditorEvent.SetClipColor) {
+        updateBlock(event.clipId) { block ->
+            block.copy(
+                brightness = event.brightness.coerceIn(-100, 100),
+                contrast = event.contrast.coerceIn(-100, 100),
+                saturation = event.saturation.coerceIn(-100, 100),
+            )
+        }
+    }
+
+    private fun setClipTint(event: EditorEvent.SetClipTint) {
+        updateBlock(event.clipId) { it.copy(colorTint = event.tint) }
+    }
+
+    private fun setClipReversed(event: EditorEvent.SetClipReversed) {
+        updateBlock(event.clipId) { it.copy(isReversed = event.isReversed) }
+    }
+
+    private fun updateBlock(
+        clipId: String,
+        transform: (TimelineBlock) -> TimelineBlock,
+    ) {
+        val current = _uiState.value.tracks
+            .asSequence()
+            .flatMap { it.blocks.asSequence() }
+            .firstOrNull { it.id == clipId }
+            ?: return
+        val updated = transform(current)
+        if (updated == current) return
+        viewModelScope.launch {
+            pushUndo()
+            clipOptionOverrides[clipId] = overrideOf(updated)
+            updateState { state ->
+                state.copy(
+                    tracks = state.tracks.map { track ->
+                        if (track.blocks.none { it.id == clipId }) {
+                            track
+                        } else {
+                            track.copy(
+                                blocks = track.blocks.map { block ->
+                                    if (block.id == clipId) updated else block
+                                },
+                            )
+                        }
+                    },
+                )
+            }
+            updateHistoryFlags()
+        }
+    }
+
+    private fun TimelineBlock.withOverride(override: ClipOptionOverride?): TimelineBlock =
+        if (override == null) {
+            this
+        } else {
+            copy(
+                rotationQuarterTurns = override.rotationQuarterTurns,
+                flipHorizontal = override.flipHorizontal,
+                flipVertical = override.flipVertical,
+                brightness = override.brightness,
+                contrast = override.contrast,
+                saturation = override.saturation,
+                colorTint = override.colorTint,
+                isReversed = override.isReversed,
+            )
+        }
+
+    private fun overrideOf(block: TimelineBlock): ClipOptionOverride = ClipOptionOverride(
+        rotationQuarterTurns = block.rotationQuarterTurns,
+        flipHorizontal = block.flipHorizontal,
+        flipVertical = block.flipVertical,
+        brightness = block.brightness,
+        contrast = block.contrast,
+        saturation = block.saturation,
+        colorTint = block.colorTint,
+        isReversed = block.isReversed,
+    )
+
     private fun deleteSelectedClip() {
         val selected = _uiState.value.selectedClipId ?: return
         val id = projectId ?: return
@@ -1006,8 +1137,10 @@ class EditorViewModel @Inject constructor(
     }
 
     private suspend fun snapshotOf(projectId: String): EditorSnapshot = EditorSnapshot(
+        project = repository.getProject(projectId),
         clips = repository.getClips(projectId),
         layers = repository.getLayers(projectId),
+        overrides = clipOptionOverrides.toMap(),
     )
 
     private suspend fun pushUndo() {
@@ -1020,6 +1153,9 @@ class EditorViewModel @Inject constructor(
     }
 
     private suspend fun applySnapshot(projectId: String, snapshot: EditorSnapshot) {
+        snapshot.project?.let { repository.updateProject(it) }
+        clipOptionOverrides.clear()
+        clipOptionOverrides.putAll(snapshot.overrides)
         val currentClips = repository.getClips(projectId)
         val keepClips = snapshot.clips.mapTo(mutableSetOf()) { it.id }
         currentClips.filterNot { it.id in keepClips }.forEach { repository.deleteClip(it.id) }
@@ -1088,8 +1224,21 @@ class EditorViewModel @Inject constructor(
     }
 
     private data class EditorSnapshot(
+        val project: Project?,
         val clips: List<Clip>,
         val layers: List<Layer>,
+        val overrides: Map<String, ClipOptionOverride>,
+    )
+
+    private data class ClipOptionOverride(
+        val rotationQuarterTurns: Int = 0,
+        val flipHorizontal: Boolean = false,
+        val flipVertical: Boolean = false,
+        val brightness: Int = 0,
+        val contrast: Int = 0,
+        val saturation: Int = 0,
+        val colorTint: String? = null,
+        val isReversed: Boolean = false,
     )
 
 
