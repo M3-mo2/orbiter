@@ -11,6 +11,9 @@ class TimelineTokensTest {
     @Test
     fun geometryMatchesTheReferenceResources() {
         assertEquals(40.dp, TimelineTokens.pixelsPerSecond)
+        assertEquals(46.dp, TimelineTokens.actionBarWidth)
+        assertEquals(190.dp, TimelineTokens.optionWidth)
+        assertEquals(212.dp, TimelineTokens.optionHeightPortrait)
         assertEquals(36.dp, TimelineTokens.layerRowHeight)
         assertEquals(20.dp, TimelineTokens.timescaleHeight)
         assertEquals(18.dp, TimelineTokens.playheadContainer)
@@ -42,6 +45,8 @@ class TimelineTokensTest {
 
     @Test
     fun coloursMatchTheReferenceResources() {
+        assertEquals(0xFF1D1C26.toInt(), TimelineTokens.spinnerBg.toArgb())
+        assertEquals(0xFF383E49.toInt(), TimelineTokens.actionBarBg.toArgb())
         assertEquals(0xFF1F212A.toInt(), TimelineTokens.timelineBg.toArgb())
         assertEquals(0xFF252730.toInt(), TimelineTokens.rowEven.toArgb())
         assertEquals(0xFF1E212A.toInt(), TimelineTokens.rowOdd.toArgb())
