@@ -221,6 +221,7 @@ class EditorViewModel @Inject constructor(
             }
 
             is EditorEvent.AddMedia -> addMedia(event.uri)
+            is EditorEvent.AddMediaBatch -> addMediaBatch(event.uris)
             is EditorEvent.AddTextLayer -> addTextLayer(event)
             is EditorEvent.AddStickerLayer -> addStickerLayer(event)
             is EditorEvent.AddHandwritingLayer -> addHandwritingLayer(event)
@@ -491,6 +492,46 @@ class EditorViewModel @Inject constructor(
                 it.copy(
                     selectedClipId = clip.id,
                     scrollRequest = TimelineScrollRequest(generation, clip.startMs),
+                )
+            }
+            updateHistoryFlags()
+        }
+    }
+
+    /**
+     * The browser's Add action: every chosen item starts where the previous one ends,
+     * beginning at the playhead. The whole batch is one snapshot, so one Undo removes it.
+     */
+    private fun addMediaBatch(uris: List<String>) {
+        val id = projectId ?: return
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val startMs = _uiState.value.playheadMs
+            var cursorMs = startMs
+            pushUndo()
+            var inserted = 0
+            var firstClipId: String? = null
+            var lastClipId: String? = null
+            uris.forEach { uri ->
+                val sourceDurationMs = withContext(Dispatchers.IO) {
+                    durationReader.readDurationMs(uri)
+                } ?: AddClip.DEFAULT_CLIP_DURATION_MS
+                val clip = addClip(id, uri, cursorMs, sourceDurationMs) ?: return@forEach
+                cursorMs = clip.startMs + clip.timelineDurationMs
+                if (firstClipId == null) firstClipId = clip.id
+                lastClipId = clip.id
+                inserted++
+            }
+            if (inserted == 0) {
+                undoStack.removeLastOrNull()
+                updateHistoryFlags()
+                return@launch
+            }
+            val generation = ++scrollGeneration
+            updateState {
+                it.copy(
+                    selectedClipId = lastClipId ?: firstClipId,
+                    scrollRequest = TimelineScrollRequest(generation, startMs),
                 )
             }
             updateHistoryFlags()

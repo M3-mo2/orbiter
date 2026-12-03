@@ -96,7 +96,7 @@ internal fun EditorOptionsPanel(
                     .horizontalScroll(rememberScrollState()),
             ) {
                 when (activeTool) {
-                    EditorTool.MEDIA_BROWSER -> MediaBrowserColumns(onPickMedia = onPickMedia)
+                    EditorTool.MEDIA_BROWSER -> Unit
                     EditorTool.LAYER -> Unit
                     EditorTool.AUDIO -> AudioToolColumns(
                         block = selectedBlock,
@@ -145,37 +145,6 @@ internal fun EditorOptionsPanel(
                 color = OrbiterPalette.AccentMuted,
                 fontSize = 11.sp,
             )
-        }
-    }
-}
-
-@Composable
-private fun MediaBrowserColumns(onPickMedia: () -> Unit) {
-    MediaCategory.entries.forEach { category ->
-        PanelColumn(
-            modifier = Modifier
-                .testTag("editor.category")
-                .clickable { },
-        ) {
-            Text(
-                text = category.label,
-                color = OrbiterPalette.OnSurface,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "Media browser category",
-                color = OrbiterPalette.AccentMuted,
-                fontSize = 10.sp,
-            )
-        }
-    }
-    PanelColumn(
-        modifier = Modifier.testTag("editor.media.add"),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        TextButton(onClick = onPickMedia) {
-            Text(text = "Add media", color = OrbiterPalette.Accent)
         }
     }
 }
