@@ -2,13 +2,12 @@
 
 package com.orbiter.feature.editor
 
-import android.app.Activity
-import android.content.Context
 import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -16,13 +15,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +28,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -49,9 +46,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,11 +60,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -75,11 +71,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.orbiter.core.ui.theme.OrbiterPalette
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.orbiter.core.media.ClipAudioInfo
@@ -87,17 +81,22 @@ import com.orbiter.core.media.GainAudioProcessor
 import com.orbiter.core.media.TimelinePlaylistFactory
 import com.orbiter.core.media.fadeMultiplier
 import com.orbiter.core.model.Clip
+import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.feature.editor.timeline.TimelineCanvas
 import java.util.Locale
 
-private val TimelineMinHeight = 240.dp
-
+/**
+ * The editor is the reference's stack of separately shown panels: a 16:9 preview, a short
+ * 212dp options tray, the 46dp tool bar and the timeline. The tray and the tool bar belong
+ * to the same bottom column, so hiding the tray gives its height back to the timeline.
+ */
 @Composable
 fun EditorRoute(
     projectId: String,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier,
+    /** A project just created opens the picker straight away, as the reference does. */
     autoOpenMediaPicker: Boolean = false,
+    modifier: Modifier = Modifier,
     viewModel: EditorViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(projectId) {
@@ -125,10 +124,10 @@ fun EditorRoute(
         }
     }
 
-    var autoPickLaunched by rememberSaveable(projectId) { mutableStateOf(false) }
-    LaunchedEffect(projectId, autoOpenMediaPicker) {
-        if (autoOpenMediaPicker && !autoPickLaunched) {
-            autoPickLaunched = true
+    var pickerOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(autoOpenMediaPicker, uiState.isLoading) {
+        if (autoOpenMediaPicker && !uiState.isLoading && !pickerOpened) {
+            pickerOpened = true
             mediaPicker.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
             )
@@ -159,8 +158,6 @@ fun EditorScreen(
     modifier: Modifier = Modifier,
 ) {
     var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
-    var lastTool by remember { mutableStateOf(EditorTool.MEDIA) }
-    activeTool?.let { lastTool = it }
 
     val context = LocalContext.current
     val gainProcessor = remember { GainAudioProcessor() }
@@ -223,6 +220,23 @@ fun EditorScreen(
         }
     }
 
+    val selectedBlock = remember(uiState.selectedClipId, uiState.tracks) {
+        uiState.tracks
+            .asSequence()
+            .flatMap { it.blocks.asSequence() }
+            .firstOrNull { it.id == uiState.selectedClipId }
+    }
+    val panelVisible = activeTool != null || selectedBlock != null
+    val closePanel = {
+        activeTool = null
+        onEvent(EditorEvent.SelectClip(null))
+    }
+    val timelineAlpha by animateFloatAsState(
+        targetValue = if (panelVisible) 0.4f else 1f,
+        animationSpec = EditorMotion.fadeInShort(),
+        label = "timeline-fade-under-options",
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -262,167 +276,130 @@ fun EditorScreen(
                         Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .heightIn(min = 180.dp)
+                            .heightIn(min = 160.dp)
                     },
                 )
-                TransportRow(
-                    uiState = uiState,
-                    onEvent = onEvent,
-                )
                 if (!uiState.isFullscreen) {
-                    TimelineCanvas(
-                        uiState = uiState,
-                        onEvent = onEvent,
-                        onOpenTransition = { clipId ->
-                            onEvent(EditorEvent.SelectClip(clipId))
-                            activeTool = EditorTool.TRANSITION
-                        },
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
-                            .heightIn(min = TimelineMinHeight),
-                    )
-                }
-                // slide_in_bottom.xml / slide_out_bottom.xml: 350 ms, decelerate.
-                AnimatedVisibility(
-                    visible = !uiState.isFullscreen,
-                    enter = slideInVertically(animationSpec = EditorMotion.barIn()) { it } +
-                        fadeIn(animationSpec = EditorMotion.fadeInShort()),
-                    exit = slideOutVertically(animationSpec = EditorMotion.barOut()) { it } +
-                        fadeOut(animationSpec = EditorMotion.fadeOutShort()),
-                ) {
-                    ToolTray(
-                        onTool = { tool ->
-                            if (tool == EditorTool.MEDIA) {
-                                onPickMedia()
-                            } else {
+                            .weight(1f),
+                    ) {
+                        // The options panel is the reference's short, wide tray. It is
+                        // measured only while open, so closing it returns its 212dp to
+                        // the timeline underneath.
+                        AnimatedVisibility(
+                            visible = panelVisible,
+                            enter = slideInVertically(animationSpec = EditorMotion.barIn()) { it } +
+                                fadeIn(animationSpec = EditorMotion.fadeInShort()),
+                            exit = slideOutVertically(animationSpec = EditorMotion.barOut()) { it } +
+                                fadeOut(animationSpec = EditorMotion.fadeOutShort()),
+                        ) {
+                            EditorOptionsPanel(
+                                activeTool = activeTool,
+                                selectedBlock = selectedBlock,
+                                onEvent = onEvent,
+                                onPickMedia = onPickMedia,
+                                onClose = closePanel,
+                            )
+                        }
+                        EditorToolRow(
+                            activeTool = activeTool,
+                            onTool = { tool ->
                                 activeTool = if (activeTool == tool) null else tool
                                 onEvent(EditorEvent.ToolPressed(tool))
-                            }
-                        },
-                    )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(EditorStructureTokens.actionBarHeight),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .testTag("editor.timeline")
+                                .graphicsLayer { alpha = timelineAlpha },
+                        ) {
+                            if (!uiState.isLoading && uiState.tracks.all { it.blocks.isEmpty() }) {
+                        EmptyEditorOffer(
+                            onPickMedia = onPickMedia,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                    TimelineCanvas(
+                                uiState = uiState,
+                                onEvent = onEvent,
+                                onOpenTransition = { clipId ->
+                                    onEvent(EditorEvent.SelectClip(clipId))
+                                    activeTool = null
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
 
-        if (!uiState.isLoading && uiState.tracks.all { it.blocks.isEmpty() }) {
-            EmptyEditorOffer(
-                onPickMedia = onPickMedia,
+@Composable
+internal fun EditorToolRow(
+    activeTool: EditorTool?,
+    onTool: (EditorTool) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .background(OrbiterPalette.Surface)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EditorTool.entries.forEach { tool ->
+            ToolButton(
+                tool = tool,
+                selected = activeTool == tool,
+                onClick = { onTool(tool) },
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp),
-            )
-        }
-
-        // The tool tray is the bottom bar; a tool's options are a bottom sheet over it.
-        // Both use the reference's 350 ms decelerating bottom motion.
-        AnimatedVisibility(
-            visible = activeTool != null && !uiState.isFullscreen,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 64.dp),
-            enter = slideInVertically(animationSpec = EditorMotion.barIn()) { it } +
-                fadeIn(animationSpec = EditorMotion.fadeInShort()),
-            exit = slideOutVertically(animationSpec = EditorMotion.barOut()) { it } +
-                fadeOut(animationSpec = EditorMotion.fadeOutShort()),
-        ) {
-            ToolOptionsSheet(
-                tool = lastTool,
-                uiState = uiState,
-                onEvent = onEvent,
-                onClose = { activeTool = null },
+                    .weight(1f)
+                    .fillMaxHeight(),
             )
         }
     }
 }
 
 @Composable
-private fun EmptyEditorOffer(
-    onPickMedia: () -> Unit,
+private fun ToolButton(
+    tool: EditorTool,
+    selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(OrbiterPalette.Surface)
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .testTag("editor.tool")
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (selected) OrbiterPalette.Selected else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        ToolGlyph(
+            tool = tool,
+            tint = if (selected) OrbiterPalette.Accent else OrbiterPalette.AccentMuted,
+        )
+        Spacer(modifier = Modifier.height(1.dp))
         Text(
-            text = "Add media to start editing",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = OrbiterPalette.OnSurface,
+            text = tool.label,
+            color = if (selected) OrbiterPalette.Accent else OrbiterPalette.OnSurface,
+            fontSize = 11.sp,
+            lineHeight = 11.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Photos and videos you add appear on the timeline.",
-            fontSize = 12.sp,
-            color = OrbiterPalette.Muted,
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        Button(
-            onClick = onPickMedia,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = OrbiterPalette.Accent,
-                contentColor = OrbiterPalette.OnAccent,
-            ),
-        ) {
-            Text(text = "Add media")
-        }
-    }
-}
-
-@Composable
-private fun ToolOptionsSheet(
-    tool: EditorTool,
-    uiState: EditorUiState,
-    onEvent: (EditorEvent) -> Unit,
-    onClose: () -> Unit,
-) {
-    when (tool) {
-        EditorTool.EFFECTS -> EffectsSheet(
-            uiState = uiState,
-            onEvent = onEvent,
-            initialTab = EffectsTab.EFFECT,
-            onClose = onClose,
-        )
-
-        EditorTool.TRANSITION -> EffectsSheet(
-            uiState = uiState,
-            onEvent = onEvent,
-            initialTab = EffectsTab.TRANSITION,
-            onClose = onClose,
-        )
-
-        EditorTool.AUDIO,
-        EditorTool.VOLUME -> AudioSheet(
-            uiState = uiState,
-            onEvent = onEvent,
-            onClose = onClose,
-        )
-
-        else -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .background(OrbiterPalette.Surface)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ToolGlyph(tool = tool, tint = OrbiterPalette.Accent)
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "${tool.label} options",
-                color = OrbiterPalette.OnSurface,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onClose) {
-                Text(text = "Done", color = OrbiterPalette.Accent)
-            }
-        }
     }
 }
 
@@ -510,10 +487,10 @@ private fun PreviewSurface(
     Box(
         modifier = modifier
             .padding(horizontal = 12.dp, vertical = 10.dp)
-            .heightIn(min = 180.dp)
+            .heightIn(min = 160.dp)
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.Black),
+            .background(EditorStructureTokens.previewBackground),
         contentAlignment = Alignment.Center,
     ) {
         AndroidView(
@@ -541,92 +518,6 @@ private fun PreviewSurface(
             color = OrbiterPalette.AccentMuted,
             fontSize = 12.sp,
             modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-        )
-    }
-}
-
-@Composable
-private fun TransportRow(
-    uiState: EditorUiState,
-    onEvent: (EditorEvent) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .background(OrbiterPalette.Surface)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "${formatTime(uiState.playheadMs)} / ${formatTime(uiState.totalDurationMs)}",
-            color = OrbiterPalette.OnSurface,
-            fontSize = 12.sp,
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        TextButton(onClick = { onEvent(EditorEvent.SkipToStart) }) {
-            Text(text = "Start", fontSize = 12.sp)
-        }
-        TextButton(onClick = { onEvent(EditorEvent.TogglePlayPause) }) {
-            Text(
-                text = if (uiState.isPlaying) "Pause" else "Play",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        if (uiState.selectedClipId != null) {
-            TextButton(onClick = { onEvent(EditorEvent.DeleteClip(uiState.selectedClipId)) }) {
-                Text(
-                    text = "Delete",
-                    color = OrbiterPalette.Error,
-                    fontSize = 12.sp,
-                )
-            }
-        }
-        TextButton(onClick = { onEvent(EditorEvent.ToggleFullscreen) }) {
-            Text(
-                text = if (uiState.isFullscreen) "Exit" else "Full",
-                fontSize = 12.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToolTray(onTool: (EditorTool) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(OrbiterPalette.Surface)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        EditorTool.entries.forEach { tool ->
-            ToolButton(tool = tool, onClick = { onTool(tool) })
-        }
-    }
-}
-
-@Composable
-private fun ToolButton(tool: EditorTool, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .width(70.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        ToolGlyph(tool = tool, tint = OrbiterPalette.AccentMuted)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = tool.label,
-            color = OrbiterPalette.OnSurface,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
         )
     }
 }
@@ -663,13 +554,12 @@ private fun PauseGlyph(color: Color) {
 
 @Composable
 private fun ToolGlyph(tool: EditorTool, tint: Color) {
-    val density = LocalDensity.current
-    Canvas(modifier = Modifier.size(24.dp)) {
-        val stroke = Stroke(width = 1.7.dp.toPx())
+    Canvas(modifier = Modifier.size(18.dp)) {
+        val stroke = Stroke(width = 1.5.dp.toPx())
         val w = size.width
         val h = size.height
         when (tool) {
-            EditorTool.MEDIA -> {
+            EditorTool.MEDIA_BROWSER -> {
                 drawRoundRect(
                     color = tint,
                     topLeft = Offset(w * 0.12f, h * 0.2f),
@@ -709,21 +599,6 @@ private fun ToolGlyph(tool: EditorTool, tint: Color) {
                 )
             }
 
-            EditorTool.TEXT -> {
-                val paint = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    color = tint.toArgb()
-                    textSize = 18.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
-                drawContext.canvas.nativeCanvas.drawText(
-                    "T",
-                    w / 2f,
-                    h * 0.74f,
-                    paint,
-                )
-            }
-
             EditorTool.AUDIO -> {
                 drawCircle(
                     color = tint,
@@ -735,86 +610,86 @@ private fun ToolGlyph(tool: EditorTool, tint: Color) {
                     color = tint,
                     start = Offset(w * 0.48f, h * 0.68f),
                     end = Offset(w * 0.48f, h * 0.24f),
-                    strokeWidth = 1.7.dp.toPx(),
+                    strokeWidth = 1.5.dp.toPx(),
                 )
                 drawLine(
                     color = tint,
                     start = Offset(w * 0.48f, h * 0.24f),
                     end = Offset(w * 0.72f, h * 0.32f),
-                    strokeWidth = 1.7.dp.toPx(),
+                    strokeWidth = 1.5.dp.toPx(),
                 )
             }
 
-            EditorTool.EFFECTS -> {
-                val center = Offset(w * 0.5f, h * 0.5f)
-                drawLine(tint, Offset(center.x, h * 0.14f), Offset(center.x, h * 0.86f), 1.6.dp.toPx())
-                drawLine(tint, Offset(w * 0.14f, center.y), Offset(w * 0.86f, center.y), 1.6.dp.toPx())
-                drawLine(tint, Offset(w * 0.26f, h * 0.26f), Offset(w * 0.74f, h * 0.74f), 1.2.dp.toPx())
-                drawLine(tint, Offset(w * 0.74f, h * 0.26f), Offset(w * 0.26f, h * 0.74f), 1.2.dp.toPx())
-            }
-
-            EditorTool.TRANSITION -> {
+            EditorTool.REC -> {
                 drawRoundRect(
                     color = tint,
-                    topLeft = Offset(w * 0.14f, h * 0.28f),
-                    size = Size(w * 0.44f, h * 0.44f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
+                    topLeft = Offset(w * 0.36f, h * 0.12f),
+                    size = Size(w * 0.28f, h * 0.42f),
+                    cornerRadius = CornerRadius(w * 0.14f),
                     style = stroke,
                 )
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.42f, h * 0.28f),
-                    size = Size(w * 0.44f, h * 0.44f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = stroke,
-                )
-            }
-
-            EditorTool.SPEED -> {
                 drawArc(
                     color = tint,
-                    startAngle = 160f,
-                    sweepAngle = 220f,
+                    startAngle = 0f,
+                    sweepAngle = 180f,
                     useCenter = false,
-                    topLeft = Offset(w * 0.18f, h * 0.3f),
-                    size = Size(w * 0.64f, h * 0.64f),
+                    topLeft = Offset(w * 0.26f, h * 0.3f),
+                    size = Size(w * 0.48f, h * 0.36f),
                     style = stroke,
                 )
                 drawLine(
                     color = tint,
-                    start = Offset(w * 0.5f, h * 0.58f),
-                    end = Offset(w * 0.68f, h * 0.34f),
-                    strokeWidth = 1.8.dp.toPx(),
+                    start = Offset(w * 0.5f, h * 0.68f),
+                    end = Offset(w * 0.5f, h * 0.84f),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(w * 0.34f, h * 0.86f),
+                    end = Offset(w * 0.66f, h * 0.86f),
+                    strokeWidth = 1.5.dp.toPx(),
                 )
             }
 
-            EditorTool.VOLUME -> {
-                val speaker = Path().apply {
-                    moveTo(w * 0.16f, h * 0.4f)
-                    lineTo(w * 0.32f, h * 0.4f)
-                    lineTo(w * 0.48f, h * 0.24f)
-                    lineTo(w * 0.48f, h * 0.76f)
-                    lineTo(w * 0.32f, h * 0.6f)
-                    lineTo(w * 0.16f, h * 0.6f)
-                    close()
-                }
-                drawPath(speaker, tint)
-                drawArc(
+            EditorTool.CAMCORDER -> {
+                drawRoundRect(
                     color = tint,
-                    startAngle = -50f,
-                    sweepAngle = 100f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.4f, h * 0.28f),
-                    size = Size(w * 0.42f, h * 0.44f),
+                    topLeft = Offset(w * 0.1f, h * 0.32f),
+                    size = Size(w * 0.54f, h * 0.4f),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
                     style = stroke,
                 )
+                val lens = Path().apply {
+                    moveTo(w * 0.64f, h * 0.38f)
+                    lineTo(w * 0.9f, h * 0.26f)
+                    lineTo(w * 0.9f, h * 0.74f)
+                    lineTo(w * 0.64f, h * 0.62f)
+                    close()
+                }
+                drawPath(lens, tint, style = stroke)
             }
 
-            EditorTool.CROP -> {
-                drawLine(tint, Offset(w * 0.28f, h * 0.14f), Offset(w * 0.28f, h * 0.72f), 1.7.dp.toPx())
-                drawLine(tint, Offset(w * 0.28f, h * 0.72f), Offset(w * 0.86f, h * 0.72f), 1.7.dp.toPx())
-                drawLine(tint, Offset(w * 0.14f, h * 0.28f), Offset(w * 0.72f, h * 0.28f), 1.7.dp.toPx())
-                drawLine(tint, Offset(w * 0.72f, h * 0.28f), Offset(w * 0.72f, h * 0.86f), 1.7.dp.toPx())
+            EditorTool.CAMERA -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.1f, h * 0.3f),
+                    size = Size(w * 0.8f, h * 0.46f),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                    style = stroke,
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.36f, h * 0.18f),
+                    size = Size(w * 0.28f, h * 0.12f),
+                    cornerRadius = CornerRadius(1.dp.toPx()),
+                    style = stroke,
+                )
+                drawCircle(
+                    color = tint,
+                    radius = w * 0.16f,
+                    center = Offset(w * 0.5f, h * 0.53f),
+                    style = stroke,
+                )
             }
         }
     }
@@ -855,4 +730,42 @@ private fun applyPreviewVolume(
         fadeOutMs = info.fadeOutMs,
         isMuted = info.isMuted,
     )
+}
+
+/** Shown when a project has no clips yet: an invitation, not a blank timeline. */
+@Composable
+private fun EmptyEditorOffer(
+    onPickMedia: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(OrbiterPalette.Surface)
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "Add media to start editing",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = OrbiterPalette.OnSurface,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Photos and videos you add appear on the timeline.",
+            fontSize = 12.sp,
+            color = OrbiterPalette.Muted,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Button(
+            onClick = onPickMedia,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = OrbiterPalette.Accent,
+                contentColor = OrbiterPalette.OnAccent,
+            ),
+        ) {
+            Text(text = "Add media")
+        }
+    }
 }

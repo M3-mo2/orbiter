@@ -202,6 +202,7 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.ApplyClipEffect -> applyClipEffect(event)
             is EditorEvent.SetClipBlend -> setClipBlend(event)
             is EditorEvent.SetClipOpacity -> setClipOpacity(event)
+            is EditorEvent.SetClipSpeed -> setClipSpeed(event)
             is EditorEvent.SetClipVolume -> setClipVolume(event)
             is EditorEvent.SetClipFadeIn -> setClipFadeIn(event)
             is EditorEvent.SetClipFadeOut -> setClipFadeOut(event)
@@ -522,6 +523,19 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    private fun setClipSpeed(event: EditorEvent.SetClipSpeed) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val speed = event.speed.coerceIn(MIN_CLIP_SPEED, MAX_CLIP_SPEED)
+            if (clip.speed == speed) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(speed = speed))
+            recomputeProject(id)
+            updateHistoryFlags()
+        }
+    }
+
     private fun setClipVolume(event: EditorEvent.SetClipVolume) {
         if (projectId == null) return
         viewModelScope.launch {
@@ -666,6 +680,8 @@ class EditorViewModel @Inject constructor(
 
     private companion object {
         const val HISTORY_LIMIT = 50
+        const val MIN_CLIP_SPEED = 0.25f
+        const val MAX_CLIP_SPEED = 4f
         const val KEY_PROJECT_ID = "editor.projectId"
         const val KEY_PLAYHEAD_MS = "editor.playheadMs"
         const val KEY_SELECTED_CLIP_ID = "editor.selectedClipId"
