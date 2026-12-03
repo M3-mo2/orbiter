@@ -4,8 +4,6 @@ package com.orbiter.feature.editor
 
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -107,20 +105,10 @@ fun EditorRoute(
         viewModel.onEvent(EditorEvent.SnackbarShown)
     }
 
-    // Only the editor destination is held to landscape. We deliberately do not declare
-    // screenOrientation on MainActivity, because that same activity also hosts the
-    // dashboard, which must rotate with the device. Entering this destination requests
-    // sensor landscape on the window; leaving it restores whatever the app had before.
-    val context = LocalContext.current
-    DisposableEffect(Unit) {
-        val activity = context.findActivity()
-        val previousOrientation = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation =
-                previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
+    // The manifest declares the config changes that keep the activity alive across a
+    // rotation, so the editor follows the device the way the dashboard does. Forcing
+    // SCREEN_ORIENTATION_SENSOR_LANDSCAPE from here re-created the activity while the
+    // editor was entering - a crash with no message on some devices.
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -732,15 +720,6 @@ private fun ToolGlyph(tool: EditorTool, tint: Color) {
             }
         }
     }
-}
-
-private fun Context.findActivity(): Activity? {
-    var current: Context = this
-    while (current is ContextWrapper) {
-        if (current is Activity) return current
-        current = current.baseContext
-    }
-    return null
 }
 
 private fun formatTime(ms: Long): String {
