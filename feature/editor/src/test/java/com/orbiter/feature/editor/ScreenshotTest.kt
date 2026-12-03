@@ -184,4 +184,42 @@ class ScreenshotTest {
             )
         }
     }
+
+    private fun browserItem(id: String, name: String, kind: MediaKind, durationMs: Long) =
+        MediaBrowserItem(
+            id = id,
+            uri = "content://media/$id",
+            displayName = name,
+            kind = kind,
+            durationMs = durationMs,
+            dateAddedMs = 1_700_000_000_000L + id.hashCode(),
+        )
+
+    @Test
+    fun `media browser with items`() {
+        render("browser-loaded", 1600, 800) {
+            MediaBrowserScreen(
+                allItems = listOf(
+                    browserItem("1", "clip-one.mp4", MediaKind.VIDEO, 12_000L),
+                    browserItem("2", "clip-two.mp4", MediaKind.VIDEO, 45_000L),
+                    browserItem("3", "photo-one.jpg", MediaKind.IMAGE, 0L),
+                    browserItem("4", "clip-three.mp4", MediaKind.VIDEO, 7_000L),
+                    browserItem("5", "clip-four.mp4", MediaKind.VIDEO, 31_000L),
+                ),
+                onClose = {},
+                onAdd = {},
+            )
+        }
+    }
+
+    @Test
+    fun `media browser on an empty category`() {
+        render("browser-empty", 1600, 800) {
+            MediaBrowserScreen(
+                allItems = emptyList(),
+                onClose = {},
+                onAdd = {},
+            )
+        }
+    }
 }
