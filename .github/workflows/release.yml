@@ -1,0 +1,123 @@
+name: release
+
+# An artifact expires and cannot be installed by anyone who is not signed in to GitHub.
+# A tag publishes the APK as a release, with its digest, so a build is reachable by its URL.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (defaults to the ref being run)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the platform the app compiles against
+        run: |
+          SDKMANAGER="$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)"
+          echo "using $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      # A release that ships a broken tree is worse than no release, so unlike the main
+      # workflow neither of these tolerates a failure.
+      - name: Assemble
+        run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Test
+        run: ./gradlew test --stacktrace --no-daemon
+
+      - name: Name the APK and digest it
+        id: apk
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          SRC="$(ls app/build/outputs/apk/debug/*.apk | head -1)"
+          OUT="orbiter-${TAG}.apk"
+          cp "$SRC" "$OUT"
+          BYTES="$(stat -c%s "$OUT")"
+          DIGEST="$(sha256sum "$OUT" | cut -d' ' -f1)"
+          TESTS="$(find . -path '*/test-results/*/TEST-*.xml' -print0 \
+                   | xargs -0 grep -ho 'tests="[0-9]*"' 2>/dev/null \
+                   | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')"
+          FAILS="$(find . -path '*/test-results/*/TEST-*.xml' -print0 \
+                   | xargs -0 grep -ho 'failures="[0-9]*"' 2>/dev/null \
+                   | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')"
+          {
+            echo "## ${TAG}"
+            echo ""
+            echo "- commit: \`$(git rev-parse --short HEAD)\` $(git log -1 --pretty=%s)"
+            echo "- tests: ${TESTS} run, ${FAILS} failed"
+            echo "- apk: ${BYTES} bytes"
+            echo "- sha256: \`${DIGEST}\`"
+            echo ""
+            echo "A debug build: signed with the debug key, not for the Play Store."
+          } > RELEASE_BODY.md
+          echo "body<<EOF" >> "$GITHUB_OUTPUT"
+          cat RELEASE_BODY.md >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "file=${OUT}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "bytes=${BYTES}" >> "$GITHUB_OUTPUT"
+          echo "--- release notes ---"
+          cat RELEASE_BODY.md
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: ${{ inputs.tag || github.ref_name }}
+          body_path: RELEASE_BODY.md
+          files: ${{ steps.apk.outputs.file }}
+          prerelease: true
+          fail_on_unmatched_files: true
+
+      - name: Read the release back
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "expecting digest ${{ steps.apk.outputs.digest }} and ${{ steps.apk.outputs.bytes }} bytes"
+          gh release view "$TAG" --json url,tagName,assets
+          # A green run that produced no asset is a failure, and that has happened here before.
+          COUNT="$(gh release view "$TAG" --json assets --jq '.assets | length')"
+          if [ "$COUNT" -lt 1 ]; then
+            echo "::error::the release exists but carries no asset"
+            exit 1
+          fi
