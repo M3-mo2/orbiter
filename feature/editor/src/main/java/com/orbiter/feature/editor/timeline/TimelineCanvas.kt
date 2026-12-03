@@ -101,8 +101,10 @@ fun TimelineCanvas(
     val contentWidthPx = with(density) {
         (displayDurationMs / 1000f * uiState.pixelsPerSecond).dp.toPx()
     }
+    val contentHeightPx = rulerHeightPx + uiState.tracks.size * rowHeightPx
 
     val scrollState = remember { mutableFloatStateOf(0f) }
+    val verticalScrollState = remember { mutableFloatStateOf(0f) }
     val flingAnim = remember { Animatable(0f) }
     var flingJob by remember { mutableStateOf<Job?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -139,8 +141,18 @@ fun TimelineCanvas(
             .clip(RoundedCornerShape(TimelineTokens.cornerRadius)),
     ) {
         val viewportWidthPx = with(density) { maxWidth.toPx() }
+        val viewportHeightPx = with(density) { maxHeight.toPx() }
+        val maxVerticalScrollPx = (contentHeightPx - viewportHeightPx).coerceAtLeast(0f)
         val currentViewportWidthPx = rememberUpdatedState(viewportWidthPx)
+        val currentViewportHeightPx = rememberUpdatedState(viewportHeightPx)
         val centered = contentWidthPx > viewportWidthPx
+
+        // The ruler stays pinned while the lane rows scroll under it. Keep the offset in
+        // range when lanes are removed so a short project cannot be scrolled into blank space.
+        LaunchedEffect(maxVerticalScrollPx) {
+            verticalScrollState.floatValue = verticalScrollState.floatValue
+                .coerceIn(0f, maxVerticalScrollPx)
+        }
 
         // Decode only the audio clips inside the visible window, and never twice: the
         // map is keyed by uri so a zoom or scroll re-uses the same peaks.
@@ -240,6 +252,7 @@ fun TimelineCanvas(
                             state = state,
                             ppsPx = pps,
                             scrollPx = scroll,
+                            verticalScrollPx = verticalScrollState.floatValue,
                             playheadX = playheadX,
                             rulerHeightPx = rulerHeightPx,
                                         handleSlopPx = handleSlopPx,
@@ -298,6 +311,14 @@ fun TimelineCanvas(
                                         }
 
                                         is GestureTarget.Pan -> {
+                                            val maxVertical = (
+                                                rulerHeightPx +
+                                                    state.tracks.size * rowHeightPx -
+                                                    currentViewportHeightPx.value
+                                                ).coerceAtLeast(0f)
+                                            verticalScrollState.floatValue = (
+                                                verticalScrollState.floatValue - delta.y
+                                                ).coerceIn(0f, maxVertical)
                                             val newScroll = scrollState.floatValue - delta.x
                                             val anchorX = if (isCentered) viewport / 2f else 0f
                                             val newMs = ((newScroll + anchorX) / pps * 1000f)
@@ -503,6 +524,7 @@ fun TimelineCanvas(
             drawTimeline(
                 state = uiState,
                 scrollPx = scrollState.floatValue,
+                verticalScrollPx = verticalScrollState.floatValue,
                 ppsPx = ppsPx,
                 rulerHeightPx = rulerHeightPx,
                 centered = centered,
@@ -525,6 +547,7 @@ fun TimelineCanvas(
 private fun DrawScope.drawTimeline(
     state: EditorUiState,
     scrollPx: Float,
+    verticalScrollPx: Float,
     ppsPx: Float,
     rulerHeightPx: Float,
     centered: Boolean,
@@ -547,7 +570,7 @@ private fun DrawScope.drawTimeline(
 
     // 1. Row backgrounds — alternating, no gaps (timeline_track_even_bg/odd_bg).
     state.tracks.forEachIndexed { index, _ ->
-        val top = rulerHeightPx + index * rowHeightPx
+        val top = rulerHeightPx + index * rowHeightPx - verticalScrollPx
         drawRect(
             color = if (index % 2 == 0) TimelineTokens.rowEven else TimelineTokens.rowOdd,
             topLeft = Offset(0f, top),
@@ -558,7 +581,7 @@ private fun DrawScope.drawTimeline(
     // 2. Clip bodies, their content and badges in one visible pass. The geometry is
     // computed once per block; nothing is remembered or mapped inside the draw lambda.
     state.tracks.forEachIndexed { index, track ->
-        val rowTop = rulerHeightPx + index * rowHeightPx
+        val rowTop = rulerHeightPx + index * rowHeightPx - verticalScrollPx
         track.blocks.forEach { block ->
             val geometry = blockGeometry(
                 block = block,
@@ -636,6 +659,7 @@ private fun DrawScope.drawTimeline(
     drawTransitions(
         state = state,
         scrollPx = scrollPx,
+        verticalScrollPx = verticalScrollPx,
         ppsPx = ppsPx,
         rulerHeightPx = rulerHeightPx,
         rowHeightPx = rowHeightPx,
@@ -653,7 +677,7 @@ private fun DrawScope.drawTimeline(
                 track.blocks.any { it.id == selected.id }
             }
             if (rowIndex >= 0) {
-                val rowTop = rulerHeightPx + rowIndex * rowHeightPx
+                val rowTop = rulerHeightPx + rowIndex * rowHeightPx - verticalScrollPx
                 val geometry = blockGeometry(
                     block = selected,
                     ppsPx = ppsPx,
@@ -697,6 +721,15 @@ private fun DrawScope.drawTimeline(
             TimelineTokens.emptyHintMargin.toPx(),
             rulerHeightPx + rowHeightPx * 0.65f,
             hintPaint,
+        )
+    }
+
+    // Keep the pinned ruler strip clean when the lane rows scroll beneath it.
+    if (verticalScrollPx > 0f) {
+        drawRect(
+            color = TimelineTokens.timelineBg,
+            topLeft = Offset.Zero,
+            size = Size(size.width, rulerHeightPx),
         )
     }
 
@@ -943,6 +976,7 @@ private fun thumbnailKey(
 private fun DrawScope.drawTransitions(
     state: EditorUiState,
     scrollPx: Float,
+    verticalScrollPx: Float,
     ppsPx: Float,
     rulerHeightPx: Float,
     rowHeightPx: Float,
@@ -954,7 +988,7 @@ private fun DrawScope.drawTransitions(
     val smallPx = TimelineTokens.transitionButtonSmall.toPx()
 
     state.tracks.forEachIndexed { index, track ->
-        val rowTop = rulerHeightPx + index * rowHeightPx
+        val rowTop = rulerHeightPx + index * rowHeightPx - verticalScrollPx
         val ordered = track.blocks.sortedBy { it.startMs }
         for (i in 0 until ordered.size - 1) {
             val first = ordered[i]
@@ -1186,6 +1220,7 @@ private fun resolveGestureTarget(
     state: EditorUiState,
     ppsPx: Float,
     scrollPx: Float,
+    verticalScrollPx: Float,
     playheadX: Float,
     rulerHeightPx: Float,
     rowHeightPx: Float,
@@ -1207,7 +1242,7 @@ private fun resolveGestureTarget(
             track.blocks.any { it.id == selected.id }
         }
         if (rowIndex >= 0) {
-            val rowTop = rulerHeightPx + rowIndex * rowHeightPx
+            val rowTop = rulerHeightPx + rowIndex * rowHeightPx - verticalScrollPx
             if (position.y >= rowTop && position.y <= rowTop + rowHeightPx) {
                 val left = selected.startMs / 1000f * ppsPx - scrollPx
                 val right = (selected.startMs + selected.durationMs) / 1000f * ppsPx - scrollPx
@@ -1223,7 +1258,7 @@ private fun resolveGestureTarget(
 
     // Priority 3: a transition marker between two clips opens its sheet.
     state.tracks.forEachIndexed { rowIndex, track ->
-        val rowTop = rulerHeightPx + rowIndex * rowHeightPx
+        val rowTop = rulerHeightPx + rowIndex * rowHeightPx - verticalScrollPx
         if (position.y < rowTop || position.y > rowTop + rowHeightPx) return@forEachIndexed
         val ordered = track.blocks.sortedBy { it.startMs }
         for (index in 0 until ordered.size - 1) {
@@ -1249,7 +1284,7 @@ private fun resolveGestureTarget(
 
     // Priority 4: a clip body moves (and selects).
     state.tracks.forEachIndexed { rowIndex, track ->
-        val rowTop = rulerHeightPx + rowIndex * rowHeightPx
+        val rowTop = rulerHeightPx + rowIndex * rowHeightPx - verticalScrollPx
         if (position.y >= rowTop && position.y <= rowTop + rowHeightPx) {
             track.blocks.forEach { block ->
                 val left = block.startMs / 1000f * ppsPx - scrollPx
