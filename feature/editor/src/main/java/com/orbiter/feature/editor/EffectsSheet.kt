@@ -29,8 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.orbiter.core.model.EffectSpec
+import com.orbiter.core.model.TransitionSpec
 import com.orbiter.core.ui.theme.OrbiterPalette
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 @Composable
 internal fun EffectsSheet(
@@ -103,7 +105,11 @@ internal fun EffectsSheet(
             when (tab) {
                 EffectsTab.EFFECT -> EffectTab(block = selected, onEvent = onEvent)
                 EffectsTab.BLEND -> BlendTab(block = selected, onEvent = onEvent)
-                EffectsTab.TRANSITION -> TransitionTab(block = selected, onEvent = onEvent)
+                EffectsTab.TRANSITION -> TransitionTab(
+                    block = selected,
+                    tracks = uiState.tracks,
+                    onEvent = onEvent,
+                )
             }
         }
     }
@@ -184,12 +190,64 @@ private fun BlendTab(
 @Composable
 private fun TransitionTab(
     block: TimelineBlock,
+    tracks: List<TimelineTrack>,
     onEvent: (EditorEvent) -> Unit,
 ) {
-    OptionRow(
-        label = "None",
-        selected = block.transition == null,
-        onClick = { onEvent(EditorEvent.ApplyTransition(block.id, null)) },
+    val ordered = tracks
+        .firstOrNull { track -> track.blocks.any { it.id == block.id } }
+        ?.blocks
+        ?.sortedBy { it.startMs }
+        .orEmpty()
+    val index = ordered.indexOfFirst { it.id == block.id }
+    val neighbours = buildList {
+        if (index > 0) add(ordered[index - 1])
+        if (index >= 0 && index + 1 < ordered.size) add(ordered[index + 1])
+    }
+    val maxDurationMs = if (neighbours.isEmpty()) {
+        0L
+    } else {
+        TransitionSpec.maximumDurationMs(
+            firstClipDurationMs = block.durationMs,
+            secondClipDurationMs = neighbours.minOf { it.durationMs },
+        )
+    }
+    var duration by remember(block.id, block.transitionDurationMs, maxDurationMs) {
+        mutableFloatStateOf(
+            block.transitionDurationMs.coerceIn(0L, maxDurationMs).toFloat(),
+        )
+    }
+    Text(
+        text = "Transition duration ${duration.roundToInt()} ms",
+        color = OrbiterPalette.OnSurface,
+        fontSize = 12.sp,
+    )
+    Slider(
+        value = duration,
+        valueRange = 0f..maxDurationMs.coerceAtLeast(1L).toFloat(),
+        enabled = maxDurationMs > 0L,
+        onValueChange = { duration = it.coerceIn(0f, maxDurationMs.toFloat()) },
+        onValueChangeFinished = {
+            onEvent(
+                EditorEvent.SetClipTransitionDuration(
+                    block.id,
+                    duration.roundToLong(),
+                ),
+            )
+        },
+    )
+    Text(
+        text = if (maxDurationMs <= 0L) {
+            "A transition needs a neighbouring clip with room to spare."
+        } else {
+            "Up to $maxDurationMs ms, half of the shorter clip."
+        },
+        color = OrbiterPalette.AccentMuted,
+        fontSize = 11.sp,
+    )
+    Text(
+        text = "Duration is stored; Media3 1.5.1 cannot render the blend yet.",
+        color = OrbiterPalette.AccentMuted,
+        fontSize = 11.sp,
     )
     EffectsSheetModel.transitions.forEach { option ->
         OptionRow(

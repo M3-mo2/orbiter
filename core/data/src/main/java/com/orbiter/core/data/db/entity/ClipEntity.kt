@@ -39,4 +39,5 @@ data class ClipEntity(
     val blendMode: String = "NORMAL",
     val opacity: Float = 1f,
     val transitionType: String? = null,
+    val transitionDurationMs: Long = 0L,
 )

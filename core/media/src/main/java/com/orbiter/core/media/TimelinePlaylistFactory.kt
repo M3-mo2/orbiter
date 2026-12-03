@@ -41,7 +41,9 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
      *
      * A gap between clips is not represented: ExoPlayer plays the items back to back. The
      * reference app does the same for a first pass, and it keeps every item's duration
-     * known, which is what the player needs in order to seek.
+     * known, which is what the player needs in order to seek. ExoPlayer 1.5.1 has no
+     * overlapping playlist items and [MediaItem.Builder] has no effects setter, so a
+     * transition's duration is carried in [ClipAudioInfo] instead of faking an overlap.
      */
     fun buildPlaylist(clips: List<Clip>): PlaylistBuildResult {
         val problems = mutableListOf<String>()
@@ -75,6 +77,7 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
                                 fadeInMs = clip.fadeInMs,
                                 fadeOutMs = clip.fadeOutMs,
                                 isMuted = clip.isMuted,
+                                transitionDurationMs = clip.transitionDurationMs,
                             ),
                         )
                         .setClippingConfiguration(

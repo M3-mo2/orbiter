@@ -136,6 +136,14 @@ internal fun buildExportComposition(
     layerRenderer = null,
 )
 
+/**
+ * Builds the Transformer composition.
+ *
+ * Media3 1.5.1 has no `androidx.media3.transformer.*Transition*` type and its
+ * [AlphaScale] takes a fixed float, not a function of presentation time. A lane therefore
+ * stays one butt-joined sequence and a crossfade cannot be written. The transition model
+ * is kept to its duration so the timeline does not imply an effect the file lacks.
+ */
 internal fun buildExportComposition(
     clips: List<Clip>,
     layers: List<Layer>,

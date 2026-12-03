@@ -15,6 +15,8 @@ data class ClipAudioInfo(
     val fadeInMs: Long,
     val fadeOutMs: Long,
     val isMuted: Boolean,
+    /** The outgoing transition length, carried so the preview states what it cannot draw. */
+    val transitionDurationMs: Long = 0L,
 )
 
 /**

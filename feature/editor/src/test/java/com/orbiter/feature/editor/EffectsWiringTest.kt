@@ -52,8 +52,10 @@ class EffectsWiringTest {
         assertEquals(EffectType.entries.toSet(), EffectsSheetModel.effects.map { it.type }.toSet())
         assertEquals(25, EffectsSheetModel.blends.size)
         assertEquals(BlendMode.entries.toSet(), EffectsSheetModel.blends.toSet())
-        assertEquals(5, EffectsSheetModel.transitions.size)
-        assertEquals(3, EffectsSheetModel.transitions.count { it.usesCrossfade })
+        assertTrue(
+            "a picker must not offer a transition the renderer cannot draw",
+            EffectsSheetModel.transitions.isEmpty(),
+        )
     }
 
     private fun clip(

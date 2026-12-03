@@ -16,6 +16,7 @@ import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.LayerTransform
 import com.orbiter.core.model.Project
+import com.orbiter.core.model.TransitionType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -111,6 +112,8 @@ class ProjectRepositoryImplTest {
             fadeInMs = 500L,
             fadeOutMs = 750L,
             isMuted = true,
+            transition = TransitionType.CROSSFADE,
+            transitionDurationMs = 600L,
         )
         val movedLayer = layer.copy(
             transform = layer.transform.copy(x = 0.4f, scale = 1.5f),

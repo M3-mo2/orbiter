@@ -56,7 +56,8 @@ composed `ComposeView` is the only way to see the UI. It works.
 
 Then, in order: the remaining reachable screens (establish the route from a tool before writing
 one); the four disabled clip options — Opacity, Fade, Layer, Animation — each needs its engine
-path; the transition picker, where only Crossfade and Fade to Black are real.
+path; the transition picker, where Media3 1.5.1 supports a real duration but no
+crossfade renderer, so only the duration is offered.
 
 ## Method, so it can be repeated
 

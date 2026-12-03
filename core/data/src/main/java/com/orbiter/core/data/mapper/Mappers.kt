@@ -69,6 +69,7 @@ fun ClipEntity.toModel(): Clip = Clip(
     blend = blendMode.toBlendMode(),
     opacity = opacity,
     transition = transitionType?.toTransitionType(),
+    transitionDurationMs = transitionDurationMs,
 )
 
 fun Clip.toEntity(): ClipEntity = ClipEntity(
@@ -90,6 +91,7 @@ fun Clip.toEntity(): ClipEntity = ClipEntity(
     blendMode = blend.name,
     opacity = opacity,
     transitionType = transition?.name,
+    transitionDurationMs = transitionDurationMs,
 )
 
 fun LayerEntity.toModel(): Layer = Layer(

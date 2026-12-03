@@ -21,6 +21,9 @@ import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.Project
 import com.orbiter.core.model.ProjectGraph
+import com.orbiter.core.model.TransitionDurationResult
+import com.orbiter.core.model.TransitionSpec
+import com.orbiter.core.model.TransitionType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -260,6 +263,7 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.SetClipFadeIn -> setClipFadeIn(event)
             is EditorEvent.SetClipFadeOut -> setClipFadeOut(event)
             is EditorEvent.SetClipMuted -> setClipMuted(event)
+            is EditorEvent.SetClipTransitionDuration -> setClipTransitionDuration(event)
             is EditorEvent.ApplyTransition -> applyTransition(event)
             is EditorEvent.SetAspectRatio -> setAspectRatio(event.aspectRatio)
             is EditorEvent.RotateClip -> rotateClip(event)
@@ -1222,15 +1226,114 @@ class EditorViewModel @Inject constructor(
         }
     }
 
-    private fun applyTransition(event: EditorEvent.ApplyTransition) {
-        if (projectId == null) return
+    private fun setClipTransitionDuration(event: EditorEvent.SetClipTransitionDuration) {
+        val id = projectId ?: return
         viewModelScope.launch {
-            val clip = repository.getClip(event.clipId) ?: return@launch
-            if (clip.transition == event.transition) return@launch
+            val clips = repository.getClips(id)
+            val clip = clips.firstOrNull { it.id == event.clipId } ?: return@launch
+            when (val result = resolveTransitionDurationFor(clip, clips, event.durationMs)) {
+                is TransitionDurationResult.Refused -> updateState {
+                    it.copy(snackbarMessage = result.reason)
+                }
+
+                is TransitionDurationResult.Applied -> {
+                    val duration = result.durationMs
+                    val transition = if (duration <= 0L) {
+                        null
+                    } else {
+                        clip.transition ?: TransitionType.CROSSFADE
+                    }
+                    if (
+                        clip.transitionDurationMs == duration &&
+                        clip.transition == transition
+                    ) {
+                        return@launch
+                    }
+                    pushUndo()
+                    repository.updateClip(
+                        clip.copy(
+                            transition = transition,
+                            transitionDurationMs = duration,
+                        ),
+                    )
+                    updateHistoryFlags()
+                }
+            }
+        }
+    }
+
+    private fun applyTransition(event: EditorEvent.ApplyTransition) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val clips = repository.getClips(id)
+            val clip = clips.firstOrNull { it.id == event.clipId } ?: return@launch
+            val durationMs = if (event.transition == null) {
+                0L
+            } else {
+                val requested = repository.getProject(id)?.defaultTransitionMs ?: 0L
+                when (val result = resolveTransitionDurationFor(clip, clips, requested)) {
+                    is TransitionDurationResult.Refused -> {
+                        updateState { it.copy(snackbarMessage = result.reason) }
+                        return@launch
+                    }
+
+                    is TransitionDurationResult.Applied -> result.durationMs
+                }
+            }
+            if (
+                clip.transition == event.transition &&
+                clip.transitionDurationMs == durationMs
+            ) {
+                return@launch
+            }
             pushUndo()
-            repository.updateClip(clip.copy(transition = event.transition))
+            repository.updateClip(
+                clip.copy(
+                    transition = event.transition,
+                    transitionDurationMs = durationMs,
+                ),
+            )
             updateHistoryFlags()
         }
+    }
+
+    /**
+     * The nearest clip on the same lane/track. The shorter side decides the ceiling, so
+     * a clip with two neighbours resolves against the tighter one.
+     */
+    private fun transitionNeighbour(clip: Clip, clips: List<Clip>): Clip? {
+        val ordered = if (clip.trackIndex > 0) {
+            clips.filter { it.trackIndex == clip.trackIndex }
+                .sortedWith(compareBy<Clip> { it.startMs }.thenBy { it.id })
+        } else {
+            clips.videoLanes()
+                .firstOrNull { lane -> lane.any { it.id == clip.id } }
+                ?.sortedWith(compareBy<Clip> { it.startMs }.thenBy { it.id })
+                ?: return null
+        }
+        val index = ordered.indexOfFirst { it.id == clip.id }
+        if (index < 0) return null
+        return listOfNotNull(
+            ordered.getOrNull(index - 1),
+            ordered.getOrNull(index + 1),
+        ).minByOrNull { it.timelineDurationMs }
+    }
+
+    private fun resolveTransitionDurationFor(
+        clip: Clip,
+        clips: List<Clip>,
+        requestedMs: Long,
+    ): TransitionDurationResult {
+        if (requestedMs <= 0L) {
+            return TransitionDurationResult.Applied(0L)
+        }
+        val neighbour = transitionNeighbour(clip, clips)
+            ?: return TransitionDurationResult.Refused(TransitionSpec.NO_SPACE_REASON)
+        return TransitionSpec.resolveDuration(
+            requestedMs = requestedMs,
+            firstClipDurationMs = clip.timelineDurationMs,
+            secondClipDurationMs = neighbour.timelineDurationMs,
+        )
     }
 
     /**
