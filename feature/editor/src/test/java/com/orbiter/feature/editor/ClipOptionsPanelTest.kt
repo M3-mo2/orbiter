@@ -107,9 +107,58 @@ class ClipOptionsPanelTest {
     }
 
     @Test
+    fun `the new controls dispatch their events`() {
+        val events = mutableListOf<EditorEvent>()
+        render(events)
+
+        composeRule.onNodeWithTag("editor.fade.in.plus").performClick()
+        composeRule.onNodeWithTag("editor.fade.out.plus").performClick()
+        composeRule.onNodeWithTag("editor.layer.raise").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(100L, events.filterIsInstance<EditorEvent.SetClipFadeIn>().single().fadeInMs)
+        assertEquals(100L, events.filterIsInstance<EditorEvent.SetClipFadeOut>().single().fadeOutMs)
+        assertEquals(
+            EditorEvent.MoveClipLayer("c1", LayerMove.RAISE),
+            events.single { it is EditorEvent.MoveClipLayer },
+        )
+    }
+
+    @Test
+    fun `opacity fade and layer are enabled while animation is still disabled`() {
+        val previouslyDisabled = listOf(
+            ClipOption.OPACITY,
+            ClipOption.FADE,
+            ClipOption.LAYER,
+            ClipOption.ANIMATION,
+        )
+        assertEquals(3, previouslyDisabled.count { it.isEnabled })
+        assertEquals(listOf(ClipOption.ANIMATION), previouslyDisabled.filterNot { it.isEnabled })
+        render(events = mutableListOf())
+
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithTag("editor.clipOption.reason").fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithText(ClipOption.ANIMATION.disabledReason!!).assertExists()
+        listOf(
+            "editor.opacity.slider",
+            "editor.fade.in",
+            "editor.fade.out",
+            "editor.layer.raise",
+            "editor.layer.lower",
+            "editor.layer.to_front",
+            "editor.layer.to_back",
+        ).forEach { tag ->
+            composeRule.onNodeWithTag(tag).assertExists()
+        }
+    }
+
+    @Test
     fun `disabled rows state their reason`() {
         val disabled = ClipOption.entries.filterNot { it.isEnabled }
-        assertEquals(4, disabled.size)
+        assertEquals(1, disabled.size)
+        assertEquals(listOf(ClipOption.ANIMATION), disabled)
         render(events = mutableListOf())
 
         assertEquals(

@@ -179,29 +179,25 @@ enum class ClipOption(
     ROTATE("Rotate / Mirroring", "help_option_rotate"),
     COLOR("Color", "help_option_color"),
     FILTER("Filter", "help_option_colortint"),
-    OPACITY(
-        "Opacity",
-        "blending_opacity",
-        "Opacity is not ready: the preview cannot composite clip alpha yet.",
-    ),
-    FADE(
-        "Fade",
-        "expression_fade",
-        "Fade is not ready here: the audio sheet owns clip fades for now.",
-    ),
-    LAYER(
-        "Layer",
-        "default_menu_layer",
-        "Layer ordering is not ready: the overlay compositor cannot reorder layers yet.",
-    ),
+    OPACITY("Opacity", "blending_opacity"),
+    FADE("Fade", "expression_fade"),
+    LAYER("Layer", "default_menu_layer"),
     ANIMATION(
         "Animation",
         "help_other_animation",
-        "Animation is not ready: no motion preset has a working playback path yet.",
+        "Animation is not built yet: no motion preset is implemented.",
     ),
     ;
 
     val isEnabled: Boolean get() = disabledReason == null
+}
+
+/** The four ordering moves shared by clips (lanes/tracks) and layers (zIndex). */
+enum class LayerMove {
+    RAISE,
+    LOWER,
+    TO_FRONT,
+    TO_BACK,
 }
 
 sealed interface EditorEvent {
@@ -261,6 +257,14 @@ sealed interface EditorEvent {
         val layerId: String,
         val newStartMs: Long,
         val newTrackIndex: Int,
+    ) : EditorEvent
+    data class MoveClipLayer(
+        val clipId: String,
+        val move: LayerMove,
+    ) : EditorEvent
+    data class MoveLayerStack(
+        val layerId: String,
+        val move: LayerMove,
     ) : EditorEvent
     data class DeleteClip(val clipId: String) : EditorEvent
     data class ApplyClipEffect(val clipId: String, val effect: EffectSpec?) : EditorEvent

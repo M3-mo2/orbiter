@@ -21,7 +21,9 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.Size
+import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.VideoCompositorSettings
@@ -238,7 +240,42 @@ private fun editedItemFor(clip: Clip): EditedMediaItem {
                 .build(),
         )
         .build()
-    return EditedMediaItem.Builder(mediaItem).build()
+    val builder = EditedMediaItem.Builder(mediaItem)
+    val audioEffects = audioEffectsFor(clip)
+    val videoEffects = videoEffectsFor(clip)
+    if (audioEffects.isNotEmpty() || videoEffects.isNotEmpty()) {
+        builder.setEffects(Effects(audioEffects, videoEffects))
+    }
+    return builder.build()
+}
+
+/**
+ * Volume and fades are per-clip audio effects. A clip at its defaults gets no processor,
+ * which keeps an untouched export identical to the old one.
+ */
+internal fun audioEffectsFor(clip: Clip): List<AudioProcessor> {
+    val changesGain = clip.isMuted || clip.volumePercent != 100
+    val changesFade = clip.fadeInMs > 0L || clip.fadeOutMs > 0L
+    if (!changesGain && !changesFade) return emptyList()
+    return listOf(
+        GainProcessor(
+            volumePercent = clip.volumePercent,
+            fadeInMs = clip.fadeInMs,
+            fadeOutMs = clip.fadeOutMs,
+            durationMs = clip.timelineDurationMs,
+            isMuted = clip.isMuted,
+        ),
+    )
+}
+
+/**
+ * media3-effect 1.5.1 ships [AlphaScale] (`androidx.media3.effect.AlphaScale(float)`), a
+ * GL effect that multiplies the input's alpha. It is applied per item so each clip keeps
+ * its own opacity while the project-level presentation stays on the composition.
+ */
+internal fun videoEffectsFor(clip: Clip): List<Effect> {
+    val opacity = clip.opacity.coerceIn(0f, 1f)
+    return if (opacity < 1f) listOf(AlphaScale(opacity)) else emptyList()
 }
 
 private fun overlaySequence(layer: Layer, rendered: RenderedLayer): EditedMediaItemSequence {
