@@ -222,4 +222,43 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Test
+    @Config(sdk = [33], qualifiers = "w800dp-h400dp-land-xhdpi")
+    fun `editor with overlapping video clips on two lanes`() {
+        // Three clips at 0-4s, 2-6s and 5-9s: by interval partitioning that is two lanes, with
+        // the first and third sharing lane 0. This render is how the lanes are counted.
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Two lanes",
+            tracks = listOf(
+                TimelineTrack(
+                    key = "video-0",
+                    style = TimelineStyle.VIDEO,
+                    blocks = listOf(
+                        clip("a", TimelineStyle.VIDEO, 0L),
+                        clip("c", TimelineStyle.VIDEO, 5_000L),
+                    ),
+                ),
+                TimelineTrack(
+                    key = "video-1",
+                    style = TimelineStyle.VIDEO,
+                    blocks = listOf(clip("b", TimelineStyle.VIDEO, 2_000L)),
+                ),
+            ),
+            totalDurationMs = 9_000L,
+            compositionDurationMs = 9_000L,
+            playheadMs = 3_000L,
+            selectedClipId = null,
+        )
+        render("editor-lanes", 1600, 800) {
+            EditorScreen(
+                uiState = state,
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
 }
