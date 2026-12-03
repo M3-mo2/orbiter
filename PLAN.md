@@ -38,23 +38,28 @@ generated palette.
 
 | what | we had | reference | status |
 |---|---|---|---|
-| action bar | 52 dp horizontal across the top | **46 dp vertical strip on the left** | fixed in `feat/geometry` |
-| options panel | always a bottom sheet | 212 dp below preview (portrait) / 190 dp right (landscape) | fixed in `feat/geometry` |
-| timeline row | 82 dp | **36 dp** | fixed in `feat/geometry` |
-| duration strip | between preview and timeline | inside the preview container | fixed in `feat/geometry` |
-| duration strip colour | `#1E1D28` | `#1D1C26` | fixed in `feat/geometry` |
-| media browser | a plain file picker | categories + 120×70 grid + multi-select | **spec ready — b2** |
-| component shapes | ad-hoc per screen | pills (100 dp), 14 dp fields, 50% dialogs, flush snackbar | **spec ready — b3** |
+| action bar | 52 dp horizontal across the top | **46 dp vertical strip on the left** | fixed, measured 46.0 dp |
+| options panel | always a bottom sheet | 212 dp below preview (portrait) / 190 dp right (landscape) | fixed, measured 212.0 dp in portrait |
+| timeline row | 82 dp | **36 dp** | fixed, measured 36.0 dp |
+| duration strip | between preview and timeline | inside the preview container | fixed |
+| duration strip colour | `#1E1D28` | `#1D1C26` | fixed |
+| media browser | a plain file picker | categories + 120×70 grid + multi-select | **written in b2 — 1472 lines, building** |
+| component shapes | ad-hoc per screen | pills (100 dp), 14 dp fields, 50% dialogs, flush snackbar | **written in b3 — six components, routing in progress** |
+| home screen | ad-hoc | 132×102 cards, four tabs, an 88 dp guide block | **spec ready — b4** |
+| clip options | partial | eleven labelled rows, seven functional | **spec ready — b5** |
 
 ## Next, in order
 
-1. **b2** — the media browser: ten categories at 50 dp, a 120×70 grid at 4 dp spacing, 16 dp
-   overlay icons, multi-select, the reference's empty message.
-2. **b3** — the six components to their measured shapes, and route every screen through them so
-   there is one way to draw a button.
-3. Then the remaining screens the reference has and we do not. The reference ships 76 layouts;
-   we have 9 screens. Establish which of the remaining ones are reachable from the editor's tools
-   before writing any: a screen nobody can open is not parity.
+1. **b4** — the home screen: `HomeScreenActivity`'s own layouts give four tabs (Home, Search,
+   Create, Me), a 44 dp "My Projects" title with "See All", a horizontal row of 132×102 cards, and
+   an 88 dp guide block reading "Tap the Create New button to start editing!". The create dialog's
+   six rows come from `fragment_create_project.xml`.
+2. **b5** — the clip options panel: Trim/Split, Speed (0.25×–4× with Reverse), Volume (0–200%),
+   Crop, Rotate/Mirroring, Color, Filter, then Opacity, Fade, Layer, Animation. The last four are
+   disabled with a stated reason rather than silently inert.
+3. Then the remaining reachable screens. The reference ships 76 layouts against our 9 screens;
+   establish the path to a screen from the editor's tools before writing it. A screen nobody can
+   open is not parity.
 
 ## Rules that have cost time
 
