@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.orbiter.core.media.ThumbnailStrip
 import com.orbiter.core.media.WaveformExtractor
-import com.orbiter.core.media.transitionDurationBetween
 import com.orbiter.core.media.transitionMarkerWidthPx
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.timeline.TimelineTokens
@@ -82,6 +81,16 @@ private const val FLING_FRICTION = 1.6f
  * list, so this composable also has no list: one Canvas, one pointerInput, one draw
  * order (rows, bodies, content, transitions, handles, playhead, ruler).
  */
+/**
+ * The duration at the boundary between two rendered blocks.
+ *
+ * `core:media/Transitions.kt` expresses this over `Clip`, because the exporter needs it there and
+ * this module renders `TimelineBlock`. The rule is the same: the longer stored value wins, so a
+ * transition survives when only one side of the boundary carries it.
+ */
+private fun transitionDurationBetween(first: TimelineBlock, second: TimelineBlock): Long =
+    maxOf(first.transitionDurationMs.coerceAtLeast(0L), second.transitionDurationMs.coerceAtLeast(0L))
+
 @Composable
 fun TimelineCanvas(
     uiState: EditorUiState,
