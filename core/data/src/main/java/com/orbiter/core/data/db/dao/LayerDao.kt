@@ -11,18 +11,18 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface LayerDao {
     @Query(
-        "SELECT layers.* FROM layers " +
-            "INNER JOIN clips ON layers.clipId = clips.id " +
-            "WHERE clips.projectId = :projectId " +
-            "ORDER BY layers.zIndex ASC, layers.startMs ASC",
+        "SELECT * FROM layers " +
+            "WHERE projectId = :projectId " +
+            "OR clipId IN (SELECT id FROM clips WHERE projectId = :projectId) " +
+            "ORDER BY zIndex ASC, startMs ASC",
     )
     fun observeLayersForProject(projectId: String): Flow<List<LayerEntity>>
 
     @Query(
-        "SELECT layers.* FROM layers " +
-            "INNER JOIN clips ON layers.clipId = clips.id " +
-            "WHERE clips.projectId = :projectId " +
-            "ORDER BY layers.zIndex ASC, layers.startMs ASC",
+        "SELECT * FROM layers " +
+            "WHERE projectId = :projectId " +
+            "OR clipId IN (SELECT id FROM clips WHERE projectId = :projectId) " +
+            "ORDER BY zIndex ASC, startMs ASC",
     )
     suspend fun getLayersForProject(projectId: String): List<LayerEntity>
 

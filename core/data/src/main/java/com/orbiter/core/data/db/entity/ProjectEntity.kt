@@ -15,4 +15,5 @@ data class ProjectEntity(
     val defaultPhotoDurationMs: Long,
     val defaultTransitionMs: Long,
     val imageFit: String,
+    val defaultLayerDurationMs: Long,
 )

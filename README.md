@@ -13,6 +13,7 @@ A clean-room Android video editor that follows the product surface documented in
 | M4 — playback and trimming | Implemented, awaiting CI | Media3 composition playback, seeking/scrubbing, real source durations, 200 ms trim floor and split-at-playhead. Device playback UNVERIFIED. |
 | M6 — audio | Implemented, awaiting CI | Per-clip volume, fade-in/out and mute persisted in Room; waveform extraction and timeline drawing; one audio sheet for both Audio and Volume. Device audio and real-file waveform extraction UNVERIFIED. |
 | Timeline rebuild | Implemented, awaiting CI | Filmstrip thumbnails, one row per overlay layer, editable layer blocks, drawn transition markers and momentum scrolling. Device frame decoding and touch fling UNVERIFIED. |
+| Layer menu | Implemented, awaiting CI | The reference's eight layer items; Text, Sticker, Handwriting and Image create real layers through `AddLayer`; Video, Media, Effect and Group are labelled stubs. Device drawing and picker flows UNVERIFIED. |
 | Create-project screen | Implemented, awaiting CI | Full-screen name/ratio/crop/duration form with a live ratio preview; creating opens the editor and offers the media picker. Device visuals and picker launch UNVERIFIED. |
 
 ## What works in M3
@@ -113,6 +114,25 @@ palette from `SPEC.md` — no purple theme, no default Material blue.
 - A pan that ends with velocity continues under an `Animatable` exponential decay instead
   of stopping dead. Row height remains 36 dp with no gutters.
 
+## What works in the layer menu
+
+- The Layer tool opens a 212dp sheet with the reference's eight items in order: Media,
+  Video, Image, Text, Sticker, Handwriting, Effect and Group. The row scrolls
+  horizontally, each item is an icon over an 11sp label, and choosing one replaces the
+  panel below the row while the sheet stays open.
+- **Text** has a field, an eight-colour row and a size slider. **Sticker** offers six
+  shapes drawn with Compose (circle, square, star, arrow, heart, speech bubble).
+  **Handwriting** is a drawable canvas with colour and width; Done rasterises the strokes
+  to a PNG in the cache directory. **Image** opens the system photo picker for a still.
+- All four insert through the new `AddLayer` use case at the playhead. The layer's length
+  is `Project.defaultLayerDurationMs` (the reference's *Default Duration of a Layer*),
+  stored as `defaultLayerDurationMs` on the project and persisted by the `4 -> 5` Room
+  migration with a 3 s default. Media, Video, Effect and Group show a coming-soon stub.
+- Every inserted layer gets its own timeline row and an editable block. The layer options
+  panel shows duration and delete, plus text content and colour for a text layer. Undo
+  snapshots now carry both clips and layers, so adding or deleting a layer is one step.
+- Trim dragging never takes a layer below the 200 ms floor used by clips.
+
 ## What works in the create-project screen
 
 - New project no longer creates an unnamed timeline on a tap. The primary card and the
@@ -174,6 +194,10 @@ following runtime behaviours are **UNVERIFIED**:
 - Rotating the device on the dashboard and inside the editor, including the landscape-only
   editor orientation and `SavedStateHandle` restoration after process death.
 - Compose animation/preview of the timeline at different pixel densities.
+- **Layer menu** — the text field, sticker grid, handwriting rasterisation and system
+  image picker need a device and are **UNVERIFIED** here. The transition from a layer
+  block to its options panel and the in-sheet sub-panel layout are covered by JVM render
+  tests but not observed on a phone.
 - **M4 playback** — no emulator is available here, so composing and playing the Media3
   sequence, the visible video surface, seeking/scrubbing and audio output are **UNVERIFIED**.
   The code is wired to the Media3 1.5.1 `CompositionPlayer` and reads correctly, but the

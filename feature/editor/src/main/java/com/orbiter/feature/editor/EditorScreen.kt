@@ -124,6 +124,14 @@ fun EditorRoute(
         }
     }
 
+    val layerImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onEvent(EditorEvent.AddImageLayer(uri.toString()))
+        }
+    }
+
     var pickerOpened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(autoOpenMediaPicker, uiState.isLoading) {
         if (autoOpenMediaPicker && !uiState.isLoading && !pickerOpened) {
@@ -143,6 +151,11 @@ fun EditorRoute(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
             )
         },
+        onPickLayerImage = {
+            layerImagePicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        },
         snackbarHostState = snackbarHostState,
         modifier = modifier,
     )
@@ -155,6 +168,7 @@ fun EditorScreen(
     onBack: () -> Unit,
     onPickMedia: () -> Unit,
     snackbarHostState: SnackbarHostState,
+    onPickLayerImage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
@@ -299,7 +313,7 @@ fun EditorScreen(
                                 activeTool = activeTool,
                                 selectedBlock = selectedBlock,
                                 onEvent = onEvent,
-                                onPickMedia = onPickMedia,
+                                onPickMedia = onPickLayerImage,
                                 onClose = closePanel,
                             )
                         }
@@ -328,7 +342,12 @@ fun EditorScreen(
                     }
                     TimelineCanvas(
                                 uiState = uiState,
-                                onEvent = onEvent,
+                                onEvent = { event ->
+                                    if (event is EditorEvent.SelectClip) {
+                                        activeTool = null
+                                    }
+                                    onEvent(event)
+                                },
                                 onOpenTransition = { clipId ->
                                     onEvent(EditorEvent.SelectClip(clipId))
                                     activeTool = null

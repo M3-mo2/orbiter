@@ -8,11 +8,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.orbiter.core.domain.repository.ProjectRepository
 import com.orbiter.core.domain.usecase.AddClip
+import com.orbiter.core.domain.usecase.AddLayer
 import com.orbiter.core.domain.usecase.DeleteClip
 import com.orbiter.core.domain.usecase.SplitClip
 import com.orbiter.core.media.MediaDurationReader
 import com.orbiter.core.media.TimelinePlaylistFactory
 import com.orbiter.core.model.Clip
+import com.orbiter.core.model.Layer
+import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.Project
 import com.orbiter.core.model.ProjectGraph
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,6 +37,7 @@ class EditorViewModel @Inject constructor(
     @ApplicationContext appContext: Context,
 ) : ViewModel() {
     private val addClip = AddClip(repository)
+    private val addLayer = AddLayer(repository)
     private val deleteClip = DeleteClip(repository)
     private val splitClip = SplitClip(repository)
     private val playlistFactory = TimelinePlaylistFactory(appContext)
@@ -50,8 +54,8 @@ class EditorViewModel @Inject constructor(
     private var resumeAfterScrub = false
     private var scrollGeneration = 0L
 
-    private val undoStack = ArrayDeque<List<Clip>>()
-    private val redoStack = ArrayDeque<List<Clip>>()
+    private val undoStack = ArrayDeque<EditorSnapshot>()
+    private val redoStack = ArrayDeque<EditorSnapshot>()
 
     fun open(projectId: String) {
         if (this.projectId == projectId) return
@@ -113,7 +117,7 @@ class EditorViewModel @Inject constructor(
 
     private fun applyGraph(graph: ProjectGraph) {
         val tracks = graph.clips.toTimelineTracks(graph.layers)
-        val total = timelineEnd(graph.clips, graph.project)
+        val total = timelineEnd(graph.clips, graph.layers, graph.project)
         val current = _uiState.value
         val selection = current.selectedClipId?.takeIf { id ->
             graph.clips.any { it.id == id } || graph.layers.any { it.id == id }
@@ -195,6 +199,14 @@ class EditorViewModel @Inject constructor(
             }
 
             is EditorEvent.AddMedia -> addMedia(event.uri)
+            is EditorEvent.AddTextLayer -> addTextLayer(event)
+            is EditorEvent.AddStickerLayer -> addStickerLayer(event)
+            is EditorEvent.AddHandwritingLayer -> addHandwritingLayer(event)
+            is EditorEvent.AddImageLayer -> addImageLayer(event)
+            is EditorEvent.SetLayerText -> setLayerText(event)
+            is EditorEvent.SetLayerColor -> setLayerColor(event)
+            is EditorEvent.SetLayerDuration -> setLayerDuration(event)
+            is EditorEvent.DeleteLayer -> deleteLayer(event.layerId)
             is EditorEvent.TrimClip -> trimClip(event)
             is EditorEvent.MoveClip -> moveClip(event)
             is EditorEvent.MoveLayer -> moveLayer(event)
@@ -359,6 +371,131 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    private fun addTextLayer(event: EditorEvent.AddTextLayer) {
+        addNewLayer {
+            addLayer(
+                projectId = it,
+                kind = LayerKind.TEXT,
+                atMs = _uiState.value.playheadMs,
+                text = event.text,
+                colorArgb = event.colorArgb,
+                fontSizeSp = event.fontSizeSp.coerceAtLeast(MIN_FONT_SIZE_SP),
+            )
+        }
+    }
+
+    private fun addStickerLayer(event: EditorEvent.AddStickerLayer) {
+        addNewLayer {
+            addLayer(
+                projectId = it,
+                kind = LayerKind.STICKER,
+                atMs = _uiState.value.playheadMs,
+                colorArgb = event.colorArgb,
+                stickerShape = event.shape,
+            )
+        }
+    }
+
+    private fun addHandwritingLayer(event: EditorEvent.AddHandwritingLayer) {
+        addNewLayer {
+            addLayer(
+                projectId = it,
+                kind = LayerKind.HANDWRITING,
+                atMs = _uiState.value.playheadMs,
+                contentUri = event.contentUri,
+            )
+        }
+    }
+
+    private fun addImageLayer(event: EditorEvent.AddImageLayer) {
+        addNewLayer {
+            addLayer(
+                projectId = it,
+                kind = LayerKind.IMAGE,
+                atMs = _uiState.value.playheadMs,
+                contentUri = event.uri,
+            )
+        }
+    }
+
+    private fun addNewLayer(insert: suspend (String) -> Layer?) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            pushUndo()
+            val layer = insert(id) ?: run {
+                undoStack.removeLastOrNull()
+                updateHistoryFlags()
+                return@launch
+            }
+            showNewLayer(layer)
+            updateHistoryFlags()
+        }
+    }
+
+    private fun showNewLayer(layer: Layer) {
+        val generation = ++scrollGeneration
+        updateState { state ->
+            val alreadyVisible = state.tracks.any { track ->
+                track.blocks.any { block -> block.id == layer.id }
+            }
+            state.copy(
+                tracks = if (alreadyVisible) {
+                    state.tracks
+                } else {
+                    state.tracks + layer.toLayerTrack()
+                },
+                totalDurationMs = maxOf(state.totalDurationMs, layer.endMs),
+                selectedClipId = layer.id,
+                scrollRequest = TimelineScrollRequest(generation, layer.startMs),
+            )
+        }
+    }
+
+    private fun setLayerText(event: EditorEvent.SetLayerText) {
+        updateLayer(event.layerId) { it.copy(text = event.text) }
+    }
+
+    private fun setLayerColor(event: EditorEvent.SetLayerColor) {
+        updateLayer(event.layerId) { it.copy(colorArgb = event.colorArgb) }
+    }
+
+    private fun setLayerDuration(event: EditorEvent.SetLayerDuration) {
+        updateLayer(event.layerId) { layer ->
+            val duration = event.durationMs.coerceAtLeast(Layer.MIN_DURATION_MS)
+            layer.copy(endMs = layer.startMs + duration)
+        }
+    }
+
+    private fun updateLayer(
+        layerId: String,
+        transform: (Layer) -> Layer,
+    ) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val layer = repository.getLayers(id).firstOrNull { it.id == layerId } ?: return@launch
+            val updated = transform(layer)
+            if (updated == layer) return@launch
+            pushUndo()
+            repository.updateLayer(updated)
+            recomputeProject(id)
+            updateHistoryFlags()
+        }
+    }
+
+    private fun deleteLayer(layerId: String) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val layer = repository.getLayers(id).firstOrNull { it.id == layerId } ?: return@launch
+            pushUndo()
+            repository.deleteLayer(layer.id)
+            updateState {
+                it.copy(selectedClipId = it.selectedClipId.takeUnless { selected -> selected == layer.id })
+            }
+            recomputeProject(id)
+            updateHistoryFlags()
+        }
+    }
+
     private fun trimClip(event: EditorEvent.TrimClip) {
         val id = projectId ?: return
         viewModelScope.launch {
@@ -367,11 +504,27 @@ class EditorViewModel @Inject constructor(
                 val layer = repository.getLayers(id)
                     .firstOrNull { it.id == event.clipId }
                     ?: return@launch
-                val newStart = event.startMs.coerceAtLeast(0L)
-                val newEnd = event.trimEndMs.coerceAtLeast(newStart)
+                val requestedStart = event.startMs.coerceAtLeast(0L)
+                val requestedEnd = event.trimEndMs.coerceAtLeast(0L)
+                var newStart = requestedStart
+                var newEnd = requestedEnd
+                if (newEnd - newStart < Layer.MIN_DURATION_MS) {
+                    val startMoved = requestedStart != layer.startMs
+                    val endMoved = requestedEnd != layer.endMs
+                    if (startMoved && !endMoved) {
+                        newStart = (newEnd - Layer.MIN_DURATION_MS).coerceAtLeast(0L)
+                    } else {
+                        newEnd = newStart + Layer.MIN_DURATION_MS
+                    }
+                }
                 if (layer.startMs == newStart && layer.endMs == newEnd) return@launch
-                repository.updateLayer(layer.copy(startMs = newStart, endMs = newEnd))
+                pushUndo()
+                repository.updateLayer(
+                    layer.copy(startMs = newStart, endMs = newEnd),
+                )
                 updateState { it.copy(selectedClipId = layer.id) }
+                recomputeProject(id)
+                updateHistoryFlags()
                 return@launch
             }
             val startMs = event.startMs.coerceAtLeast(0L)
@@ -475,6 +628,7 @@ class EditorViewModel @Inject constructor(
             ) {
                 return@launch
             }
+            pushUndo()
             repository.updateLayer(
                 layer.copy(
                     startMs = requestedStart,
@@ -598,6 +752,15 @@ class EditorViewModel @Inject constructor(
         val selected = _uiState.value.selectedClipId ?: return
         val id = projectId ?: return
         viewModelScope.launch {
+            val layer = repository.getLayers(id).firstOrNull { it.id == selected }
+            if (layer != null) {
+                pushUndo()
+                repository.deleteLayer(layer.id)
+                updateState { it.copy(selectedClipId = null) }
+                recomputeProject(id)
+                updateHistoryFlags()
+                return@launch
+            }
             if (repository.getClip(selected) == null) return@launch
             pushUndo()
             deleteClip(selected)
@@ -611,8 +774,9 @@ class EditorViewModel @Inject constructor(
         val snapshot = undoStack.removeLastOrNull() ?: return
         val id = projectId ?: return
         viewModelScope.launch {
-            redoStack.addLast(repository.getClips(id))
+            redoStack.addLast(snapshotOf(id))
             applySnapshot(id, snapshot)
+            repository.getProjectGraph(id)?.let(::applyGraph)
             updateHistoryFlags()
         }
     }
@@ -621,33 +785,49 @@ class EditorViewModel @Inject constructor(
         val snapshot = redoStack.removeLastOrNull() ?: return
         val id = projectId ?: return
         viewModelScope.launch {
-            undoStack.addLast(repository.getClips(id))
+            undoStack.addLast(snapshotOf(id))
             applySnapshot(id, snapshot)
+            repository.getProjectGraph(id)?.let(::applyGraph)
             updateHistoryFlags()
         }
     }
 
+    private suspend fun snapshotOf(projectId: String): EditorSnapshot = EditorSnapshot(
+        clips = repository.getClips(projectId),
+        layers = repository.getLayers(projectId),
+    )
+
     private suspend fun pushUndo() {
         val id = projectId ?: return
-        undoStack.addLast(repository.getClips(id))
+        undoStack.addLast(snapshotOf(id))
         if (undoStack.size > HISTORY_LIMIT) {
             undoStack.removeFirst()
         }
         redoStack.clear()
     }
 
-    private suspend fun applySnapshot(projectId: String, snapshot: List<Clip>) {
-        val current = repository.getClips(projectId)
-        val keep = snapshot.mapTo(mutableSetOf()) { it.id }
-        current.filterNot { it.id in keep }.forEach { repository.deleteClip(it.id) }
-        snapshot.forEach { repository.insertClip(it) }
+    private suspend fun applySnapshot(projectId: String, snapshot: EditorSnapshot) {
+        val currentClips = repository.getClips(projectId)
+        val keepClips = snapshot.clips.mapTo(mutableSetOf()) { it.id }
+        currentClips.filterNot { it.id in keepClips }.forEach { repository.deleteClip(it.id) }
+        snapshot.clips.forEach { repository.insertClip(it) }
+
+        val keepLayers = snapshot.layers.mapTo(mutableSetOf()) { it.id }
+        repository.getLayers(projectId)
+            .filterNot { it.id in keepLayers }
+            .forEach { repository.deleteLayer(it.id) }
+        snapshot.layers.forEach { repository.insertLayer(it) }
         recomputeProject(projectId)
     }
 
     private suspend fun recomputeProject(projectId: String) {
         val project = repository.getProject(projectId) ?: return
         val clips = repository.getClips(projectId)
-        val end = clips.maxOfOrNull { it.startMs + it.timelineDurationMs } ?: 0L
+        val layers = repository.getLayers(projectId)
+        val end = maxOf(
+            clips.maxOfOrNull { it.startMs + it.timelineDurationMs } ?: 0L,
+            layers.maxOfOrNull { it.endMs } ?: 0L,
+        )
         repository.updateProject(
             project.copy(
                 clipCount = clips.size,
@@ -673,15 +853,31 @@ class EditorViewModel @Inject constructor(
         }
     }
 
-    private fun timelineEnd(clips: List<Clip>, project: Project): Long {
+    private fun timelineEnd(
+        clips: List<Clip>,
+        layers: List<Layer>,
+        project: Project,
+    ): Long {
         val clipEnd = clips.maxOfOrNull { it.startMs + it.timelineDurationMs } ?: 0L
-        return maxOf(clipEnd, project.durationMs, EditorUiState.MIN_TIMELINE_DURATION_MS)
+        val layerEnd = layers.maxOfOrNull { it.endMs } ?: 0L
+        return maxOf(
+            clipEnd,
+            layerEnd,
+            project.durationMs,
+            EditorUiState.MIN_TIMELINE_DURATION_MS,
+        )
     }
+
+    private data class EditorSnapshot(
+        val clips: List<Clip>,
+        val layers: List<Layer>,
+    )
 
     private companion object {
         const val HISTORY_LIMIT = 50
         const val MIN_CLIP_SPEED = 0.25f
         const val MAX_CLIP_SPEED = 4f
+        const val MIN_FONT_SIZE_SP = 8f
         const val KEY_PROJECT_ID = "editor.projectId"
         const val KEY_PLAYHEAD_MS = "editor.playheadMs"
         const val KEY_SELECTED_CLIP_ID = "editor.selectedClipId"
