@@ -84,13 +84,7 @@ internal fun EditorOptionsPanel(
             .background(EditorStructureTokens.optionBackground)
             .testTag("editor.optionsPanel"),
     ) {
-        if (activeTool == EditorTool.LAYER) {
-            LayerSheet(
-                onEvent = onEvent,
-                onPickImage = onPickMedia,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (activeTool == null) {
+        if (activeTool == null) {
             if (selectedBlock == null) {
                 ProjectOptionsPanel(
                     aspectRatio = aspectRatio,
@@ -204,6 +198,10 @@ private fun LayerOptionsColumns(
             var text by remember(block.id, block.layerText) {
                 mutableStateOf(block.layerText)
             }
+            var sizeSp by remember(block.id, block.layerFontSizeSp) {
+                mutableFloatStateOf(block.layerFontSizeSp)
+            }
+            var appliedToAll by remember(block.id) { mutableStateOf(false) }
             BasicTextField(
                 value = text,
                 onValueChange = {
@@ -219,16 +217,69 @@ private fun LayerOptionsColumns(
                 cursorBrush = SolidColor(OrbiterPalette.Accent),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(OrbiterPalette.Surface)
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
-                    .testTag("editor.layer.options.text"),
+                    .testTag("editor.layer.options.text")
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
             )
+            TextButton(
+                onClick = {
+                    onEvent(ApplyTextStyleToAll(block.id))
+                    appliedToAll = true
+                },
+                modifier = Modifier.testTag("editor.layer.options.applyAll"),
+            ) {
+                Text(
+                    text = "Apply to All",
+                    color = OrbiterPalette.Accent,
+                    fontSize = 12.sp,
+                )
+            }
+            if (appliedToAll) {
+                Text(
+                    text = APPLIED_TO_ALL_TEXT_LAYERS,
+                    color = OrbiterPalette.AccentMuted,
+                    fontSize = 11.sp,
+                )
+            }
             LayerColorRow(
                 selected = block.layerColorArgb,
                 onSelect = { onEvent(EditorEvent.SetLayerColor(block.id, it)) },
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Font",
+                    color = OrbiterPalette.OnSurface,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Default",
+                    color = OrbiterPalette.AccentMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            Text(
+                text = "Size ${sizeSp.roundToInt()} sp",
+                color = OrbiterPalette.AccentMuted,
+                fontSize = 11.sp,
+            )
+            Slider(
+                value = sizeSp,
+                valueRange = 8f..96f,
+                onValueChange = { sizeSp = it },
+                onValueChangeFinished = {
+                    onEvent(SetLayerFontSize(block.id, sizeSp))
+                },
+                modifier = Modifier.testTag("editor.layer.options.fontSize"),
+            )
+        }
+        if (block.style == TimelineStyle.STICKER) {
+            var initialStartMs by remember(block.id) {
+                mutableStateOf(block.startMs)
+            }
+            StickerGuidePanel(moved = block.startMs != initialStartMs)
         }
         TextButton(
             onClick = { onEvent(EditorEvent.DeleteLayer(block.id)) },

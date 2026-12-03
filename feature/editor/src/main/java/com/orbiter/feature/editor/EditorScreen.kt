@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -172,6 +173,7 @@ fun EditorScreen(
     mediaBrowserItems: List<MediaBrowserItem>? = null,
 ) {
     var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
+    var handwritingOpen by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     val storedBrowserItems by produceState<List<MediaBrowserItem>>(
@@ -254,8 +256,9 @@ fun EditorScreen(
             .firstOrNull { it.id == uiState.selectedClipId }
     }
     // The reference always has an options panel: a selected clip fills it with clip rows,
-    // and with nothing selected it falls back to the project-level rows.
-    val panelVisible = activeTool != EditorTool.MEDIA_BROWSER
+    // and with nothing selected it falls back to the project-level rows. The Layer tool is
+    // the exception: it opens its own small popup beside the button instead of the tray.
+    val panelVisible = activeTool != EditorTool.MEDIA_BROWSER && activeTool != EditorTool.LAYER
     val closePanel = {
         activeTool = null
         onEvent(EditorEvent.SelectClip(null))
@@ -391,6 +394,57 @@ fun EditorScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+        if (activeTool == EditorTool.LAYER) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.08f))
+                    .clickable { activeTool = null },
+            ) {
+                LayerMenuPopup(
+                    onSelect = { item ->
+                        when (item) {
+                            LayerMenuItem.TEXT -> {
+                                onEvent(EditorEvent.AddTextLayer(text = ""))
+                                activeTool = null
+                            }
+                            LayerMenuItem.STICKER -> {
+                                onEvent(EditorEvent.AddStickerLayer(shape = "star"))
+                                activeTool = null
+                            }
+                            LayerMenuItem.HANDWRITING -> {
+                                activeTool = null
+                                handwritingOpen = true
+                            }
+                            LayerMenuItem.MEDIA,
+                            LayerMenuItem.EFFECT -> Unit
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = TimelineTokens.actionBarWidth + 6.dp,
+                            y = 168.dp,
+                        ),
+                )
+            }
+        }
+        if (handwritingOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                HandwritingLayerPanel(
+                    onEvent = onEvent,
+                    onClose = { handwritingOpen = false },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .height(300.dp),
+                )
+            }
         }
         uiState.exportSheet?.let { sheet ->
             ExportSheet(

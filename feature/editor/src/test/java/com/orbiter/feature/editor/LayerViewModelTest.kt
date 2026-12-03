@@ -109,6 +109,70 @@ class LayerViewModelTest {
         assertTrue(viewModel.uiState.value.tracks.none { it.key.startsWith("layer-") })
     }
 
+    @Test
+    fun `editing the text field changes the layer's text in the state`() {
+        val repository = LayerTestRepository(project())
+        val viewModel = viewModel(repository)
+        viewModel.open("p1")
+        drain()
+
+        viewModel.onEvent(EditorEvent.AddTextLayer("Before"))
+        drain()
+        val layer = repository.layers().single()
+
+        viewModel.onEvent(EditorEvent.SetLayerText(layer.id, "After"))
+        drain()
+
+        assertEquals("After", repository.layers().single().text)
+        assertEquals(
+            "After",
+            viewModel.uiState.value.tracks
+                .flatMap { it.blocks }
+                .first { it.id == layer.id }
+                .layerText,
+        )
+    }
+
+    @Test
+    fun `Apply to All styles every text layer in one undo entry`() {
+        val repository = LayerTestRepository(project())
+        val viewModel = viewModel(repository)
+        viewModel.open("p1")
+        drain()
+
+        val red = 0xFFF95050.toInt()
+        val white = Layer.DEFAULT_COLOR_ARGB
+        viewModel.onEvent(EditorEvent.AddTextLayer("A", colorArgb = white, fontSizeSp = 20f))
+        drain()
+        viewModel.onEvent(EditorEvent.AddTextLayer("B", colorArgb = white, fontSizeSp = 20f))
+        drain()
+
+        val source = repository.layers().first { it.text == "A" }
+        viewModel.onEvent(EditorEvent.SetLayerColor(source.id, red))
+        drain()
+        viewModel.onEvent(SetLayerFontSize(source.id, 48f))
+        drain()
+
+        viewModel.onEvent(ApplyTextStyleToAll(source.id))
+        drain()
+
+        val styled = repository.layers()
+        assertEquals(red, styled.first { it.text == "A" }.colorArgb)
+        assertEquals(red, styled.first { it.text == "B" }.colorArgb)
+        assertEquals(48f, styled.first { it.text == "A" }.fontSizeSp, 0.001f)
+        assertEquals(48f, styled.first { it.text == "B" }.fontSizeSp, 0.001f)
+        assertEquals(APPLIED_TO_ALL_TEXT_LAYERS, viewModel.uiState.value.snackbarMessage)
+
+        viewModel.onEvent(EditorEvent.Undo)
+        drain()
+
+        val undone = repository.layers()
+        assertEquals(red, undone.first { it.text == "A" }.colorArgb)
+        assertEquals(48f, undone.first { it.text == "A" }.fontSizeSp, 0.001f)
+        assertEquals(white, undone.first { it.text == "B" }.colorArgb)
+        assertEquals(20f, undone.first { it.text == "B" }.fontSizeSp, 0.001f)
+    }
+
     private fun viewModel(repository: ProjectRepository) = EditorViewModel(
         repository = repository,
         savedStateHandle = SavedStateHandle(),
