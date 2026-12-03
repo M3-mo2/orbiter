@@ -26,6 +26,18 @@ import com.orbiter.feature.editor.EditorRoute
 import com.orbiter.feature.home.CreateProjectRoute
 import com.orbiter.feature.home.HomeRoute
 import com.orbiter.feature.home.HomeTab
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.sp
 
 private object Routes {
     const val HOME = "home"
@@ -72,11 +84,13 @@ fun OrbiterApp() {
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.HOME,
-            modifier = Modifier.padding(innerPadding),
-        ) {
+        Column(modifier = Modifier.padding(innerPadding)) {
+            CrashBanner()
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+                modifier = Modifier.fillMaxSize(),
+            ) {
             composable(Routes.HOME) {
                 HomeRoute(
                     onOpenProject = { projectId ->
@@ -135,6 +149,7 @@ fun OrbiterApp() {
                     autoOpenMediaPicker = autoOpen,
                 )
             }
+            }
         }
     }
 }
@@ -181,6 +196,60 @@ private fun EmptyTabScreen(title: String, message: String) {
         Text(
             text = message,
             color = KineMasterColors.km5_dg3_w60,
+        )
+    }
+}
+
+/**
+ * The last uncaught exception, with the trace one tap from the clipboard.
+ *
+ * Shown above every tab because the crash the user reports most often is the one that happens on
+ * the way into the editor, and the app is closed by the time they would look for it.
+ */
+@Composable
+private fun CrashBanner() {
+    val context = LocalContext.current
+    var report by remember { mutableStateOf(CrashReports.lastCrash(context)) }
+    var expanded by remember { mutableStateOf(false) }
+    val copied = LocalClipboardManager.current
+
+    val current = report ?: return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF7B1E22))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("app.crashBanner"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "The app closed unexpectedly",
+                color = Color.White,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Hide" else "Details", color = Color.White, fontSize = 12.sp)
+            }
+            TextButton(onClick = {
+                copied.setText(AnnotatedString(current))
+            }) {
+                Text("Copy", color = Color.White, fontSize = 12.sp)
+            }
+            TextButton(onClick = {
+                CrashReports.clear(context)
+                report = null
+            }) {
+                Text("Dismiss", color = Color.White, fontSize = 12.sp)
+            }
+        }
+        Text(
+            text = CrashReports.summary(current),
+            color = Color(0xFFF0D0D0),
+            fontSize = 11.sp,
+            maxLines = if (expanded) 60 else 2,
+            modifier = Modifier.testTag("app.crashBanner.text"),
         )
     }
 }
