@@ -41,6 +41,24 @@ composed `ComposeView` is the only way to see the UI. It works.
 | component shapes | ad hoc per screen | pills 100 dp, fields 14 dp, dialogs 50%, flush snackbar | built |
 | home | ad hoc | 132×102 cards, four tabs, an 88 dp guide block | built, measured |
 
+## Things that were labels rather than features
+
+These were found by grepping for a symbol in the production sources, not by looking at a screen.
+Each one had a UI, a data field and tests, and did nothing.
+
+| feature | what existed | what was missing |
+|---|---|---|
+| **video layers** | a lane concept in the timeline | the mapper put every clip with `trackIndex <= 0` into one track, so a second video layer could not exist |
+| **audio in the export** | `GainRenderersFactory` on the phone, `AudioFade` with a passing test | `ProjectExporter` passed `Effects(emptyList(), …)` — the audio list was empty, so a project that sounded right exported flat |
+| **layers in the export** | text, stickers and handwriting in the preview and the timeline | `grep -c Layer ProjectExporter.kt` returned 0; the signature could not receive them |
+| **Opacity, Fade, Layer** | stored fields, handled events, a sheet that exposed one of them | `disabledReason` strings that were wrong about two of the three, and Layer was never broken at all |
+| **transitions** | five `TransitionType` values, a picker, a marker on the timeline | the type is referenced nowhere but the sheet, and both the player factory and the exporter contain the word zero times |
+
+The pattern is the same each time: the model, the event and the test all exist, and the last wire
+— the one between the state and the thing that produces output — does not. **So the check that
+finds these is `grep`, not a render.** For any feature, ask which function produces the user's
+output and grep that function for the feature's symbol.
+
 ## What the reference does not have
 
 - **No text editor screen.** Every layout was searched; only the options panel and the timeline
