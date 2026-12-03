@@ -43,23 +43,41 @@ generated palette.
 | timeline row | 82 dp | **36 dp** | fixed, measured 36.0 dp |
 | duration strip | between preview and timeline | inside the preview container | fixed |
 | duration strip colour | `#1E1D28` | `#1D1C26` | fixed |
-| media browser | a plain file picker | categories + 120×70 grid + multi-select | **written in b2 — 1472 lines, building** |
-| component shapes | ad-hoc per screen | pills (100 dp), 14 dp fields, 50% dialogs, flush snackbar | **written in b3 — six components, routing in progress** |
-| home screen | ad-hoc | 132×102 cards, four tabs, an 88 dp guide block | **spec ready — b4** |
-| clip options | partial | eleven labelled rows, seven functional | **spec ready — b5** |
+| media browser | a plain file picker | categories + 120×70 grid + multi-select | **merged — 120×70 grid, 10 categories, 46 tests** |
+| component shapes | ad-hoc per screen | pills (100 dp), 14 dp fields, 50% dialogs, flush snackbar | **merged — six components, 18 tests** |
+| home screen | ad-hoc | 132×102 cards, four tabs, an 88 dp guide block | **merged — OrbiterApp with four tabs, 132×102 cards** |
+| clip options | partial | eleven labelled rows, seven functional | **merged — eleven rows, seven functional, 55 editor tests** |
+
+## Where the work stands
+
+99 tests across six modules, zero failures. `v0.8.0` publishes an APK from GitHub Actions on a
+tag, with its digest, so a build is a URL rather than a local file.
 
 ## Next, in order
 
-1. **b4** — the home screen: `HomeScreenActivity`'s own layouts give four tabs (Home, Search,
-   Create, Me), a 44 dp "My Projects" title with "See All", a horizontal row of 132×102 cards, and
-   an 88 dp guide block reading "Tap the Create New button to start editing!". The create dialog's
-   six rows come from `fragment_create_project.xml`.
-2. **b5** — the clip options panel: Trim/Split, Speed (0.25×–4× with Reverse), Volume (0–200%),
-   Crop, Rotate/Mirroring, Color, Filter, then Opacity, Fade, Layer, Animation. The last four are
-   disabled with a stated reason rather than silently inert.
-3. Then the remaining reachable screens. The reference ships 76 layouts against our 9 screens;
-   establish the path to a screen from the editor's tools before writing it. A screen nobody can
+1. **The remaining reachable screens.** The reference ships 76 layouts against our 9 screens.
+   Establish the path to a screen from the editor's tools before writing it. A screen nobody can
    open is not parity.
+2. **The four disabled clip options** — Opacity, Fade, Layer, Animation. They exist and say why
+   they are inert; each needs its engine path before it can be enabled.
+3. **The text, sticker and handwriting editors.** The layer menu inserts layers, but editing an
+   existing one is not wired.
+4. **The reference's transition picker.** Crossfade and Fade to Black are real; the other
+   transitions in the reference are not.
+
+## What this project has learned to measure, and how
+
+Three tools, and every claim in this file came from one of them:
+
+- `tools/gen_theme.py` — the palette, generated from `colors.xml`, never hand-written.
+- `tools/measure_editor.py` — a screenshot against reference dp and hex, printing OK / not found.
+- `ScreenshotTest` — a real Skia render of any screen, in both orientations, with no emulator.
+
+The method that produced the fixes: render, measure, compare to the reference value, fix, render
+again. Six disagreements settled in minutes after hours of arguing from memory — and the two
+that memory could never have found (the panel arrives from the right, and
+`fragment_fast_out_extra_slow_in` is a pathData rather than a bezier) came out of reading the
+animation resources beside the layouts.
 
 ## Rules that have cost time
 

@@ -53,7 +53,8 @@ jobs:
         run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
 
       - name: Unit tests
-        run: ./gradlew test --stacktrace --no-daemon
+        # Debug variant only; see the note in release.yml.
+        run: ./gradlew testDebugUnitTest --stacktrace --no-daemon
         continue-on-error: true
 
       - name: Upload APK

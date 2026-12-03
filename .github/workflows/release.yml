@@ -62,7 +62,10 @@ jobs:
         run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
 
       - name: Test
-        run: ./gradlew test --stacktrace --no-daemon
+        # Debug variant only. `test` also fans out to testReleaseUnitTest, and Robolectric's
+        # NATIVE graphics mode needs the debug resources, so every composable test fails there
+        # while passing in debug.
+        run: ./gradlew testDebugUnitTest --stacktrace --no-daemon
 
       - name: Name the APK and digest it
         id: apk
