@@ -238,6 +238,8 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.AddImageLayer -> addImageLayer(event)
             is EditorEvent.SetLayerText -> setLayerText(event)
             is EditorEvent.SetLayerColor -> setLayerColor(event)
+            is EditorEvent.SetLayerFontSize -> setLayerFontSize(event)
+            is EditorEvent.ApplyTextStyleToAll -> applyTextStyleToAll(event.sourceLayerId)
             is EditorEvent.SetLayerDuration -> setLayerDuration(event)
             is EditorEvent.DeleteLayer -> deleteLayer(event.layerId)
             is EditorEvent.TrimClip -> trimClip(event)
@@ -640,6 +642,54 @@ class EditorViewModel @Inject constructor(
 
     private fun setLayerColor(event: EditorEvent.SetLayerColor) {
         updateLayer(event.layerId) { it.copy(colorArgb = event.colorArgb) }
+    }
+
+    private fun setLayerFontSize(event: SetLayerFontSize) {
+        updateLayer(event.layerId) {
+            it.copy(fontSizeSp = event.fontSizeSp.coerceAtLeast(MIN_FONT_SIZE_SP))
+        }
+    }
+
+    /**
+     * The reference's "Apply to All": copy the selected text layer's colour and size to
+     * every text layer. The snapshot is taken once, before the loop, so Undo restores all
+     * of them in one step. The confirmation is shown whether or not a value changed.
+     */
+    private fun applyTextStyleToAll(sourceLayerId: String) {
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val layers = repository.getLayers(id)
+            val source = layers.firstOrNull {
+                it.id == sourceLayerId && it.kind == LayerKind.TEXT
+            }
+            if (source == null) {
+                updateState { it.copy(snackbarMessage = APPLIED_TO_ALL_TEXT_LAYERS) }
+                return@launch
+            }
+            val textLayers = layers.filter { it.kind == LayerKind.TEXT }
+            val changed = textLayers.any {
+                it.colorArgb != source.colorArgb || it.fontSizeSp != source.fontSizeSp
+            }
+            if (changed) {
+                pushUndo()
+                textLayers.forEach { layer ->
+                    if (
+                        layer.colorArgb != source.colorArgb ||
+                        layer.fontSizeSp != source.fontSizeSp
+                    ) {
+                        repository.updateLayer(
+                            layer.copy(
+                                colorArgb = source.colorArgb,
+                                fontSizeSp = source.fontSizeSp,
+                            ),
+                        )
+                    }
+                }
+                recomputeProject(id)
+                updateHistoryFlags()
+            }
+            updateState { it.copy(snackbarMessage = APPLIED_TO_ALL_TEXT_LAYERS) }
+        }
     }
 
     private fun setLayerDuration(event: EditorEvent.SetLayerDuration) {
