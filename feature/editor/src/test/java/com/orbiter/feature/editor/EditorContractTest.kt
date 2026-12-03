@@ -144,7 +144,7 @@ class EditorContractTest {
     fun `a video move into a fully occupied lane is refused`() {
         val repository = ContractTestRepository(
             project = project(),
-            clips = listOf(
+            initialClips = listOf(
                 clip("a", startMs = 0L, durationMs = 2_000L),
                 clip("b", startMs = 0L, durationMs = 2_000L),
                 clip("c", startMs = 2_000L, durationMs = 2_000L),
@@ -177,7 +177,7 @@ class EditorContractTest {
     fun `a video move to a free slot on another lane lands there`() {
         val repository = ContractTestRepository(
             project = project(),
-            clips = listOf(
+            initialClips = listOf(
                 clip("a", startMs = 0L, durationMs = 2_000L),
                 clip("b", startMs = 0L, durationMs = 2_000L),
                 clip("c", startMs = 2_000L, durationMs = 2_000L),
