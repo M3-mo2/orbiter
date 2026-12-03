@@ -50,12 +50,32 @@ generated palette.
 
 ## Where the work stands
 
-99 tests across six modules, zero failures. `v0.8.0` publishes an APK from GitHub Actions on a
-tag, with its digest, so a build is a URL rather than a local file.
+111 tests across seven modules, zero failures. `v0.8.1` publishes an APK from GitHub Actions on
+a tag, with its digest, so a build is a URL rather than a local file.
+
+## Fixed since the plan above was written
+
+- **Video lanes.** Every clip with `trackIndex <= 0` was mapped into a single track, so a second
+  video layer could not exist. Clips are now assigned to lanes by interval partitioning — first
+  lane whose last clip ends at or before this one starts, a new lane otherwise, touching clips
+  sharing a lane — and each lane becomes its own row. A vertical drag moves a clip between lanes
+  and is refused when the target is occupied rather than silently overlapping. This is the defect
+  the owner named in the first message, and it was found by reading the mapper, not by guessing.
+
+## What the reference does not have
+
+- **No text editor screen.** Searching every layout for text-layer surfaces returns only the
+  options panel and the timeline item. A text layer is edited in place on the preview; the panel
+  offers colour, size, font and "Apply to All". Building a modal text editor would be a different
+  app, so do not.
+- **No top bar in the editor.** The action bars are a 46 dip vertical strip; the project actions
+  live at the top of that strip.
 
 ## Next, in order
 
-1. **The remaining reachable screens.** The reference ships 76 layouts against our 9 screens.
+1. **b8 — the layer popup.** `layer_selection_popup.xml` is 160 × 196 dip with a 104 dip text
+   column and five rows at 24/28/32/28/24 dip: Media, Effect, Sticker, Text, Handwriting. In flight.
+2. **The remaining reachable screens.** The reference ships 76 layouts against our 9 screens.
    Establish the path to a screen from the editor's tools before writing it. A screen nobody can
    open is not parity.
 2. **The four disabled clip options** — Opacity, Fade, Layer, Animation. They exist and say why
