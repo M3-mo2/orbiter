@@ -2,6 +2,8 @@ package com.orbiter.core.data.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.orbiter.core.data.db.dao.AudioSettingsDao
 import com.orbiter.core.data.db.dao.ClipDao
 import com.orbiter.core.data.db.dao.EffectDao
@@ -21,7 +23,7 @@ import com.orbiter.core.data.db.entity.ProjectEntity
         AudioSettingsEntity::class,
         EffectEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class OrbiterDatabase : RoomDatabase() {
@@ -37,5 +39,18 @@ abstract class OrbiterDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "orbiter.db"
+
+        @JvmField
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE clips ADD COLUMN effectType TEXT")
+                db.execSQL("ALTER TABLE clips ADD COLUMN effectIntensity REAL")
+                db.execSQL(
+                    "ALTER TABLE clips ADD COLUMN blendMode TEXT NOT NULL DEFAULT 'NORMAL'",
+                )
+                db.execSQL("ALTER TABLE clips ADD COLUMN opacity REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE clips ADD COLUMN transitionType TEXT")
+            }
+        }
     }
 }

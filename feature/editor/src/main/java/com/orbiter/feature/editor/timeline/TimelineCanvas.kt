@@ -1,5 +1,6 @@
 package com.orbiter.feature.editor.timeline
 
+import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -41,6 +42,8 @@ import com.orbiter.feature.editor.EditorMotion
 import com.orbiter.feature.editor.EditorUiState
 import com.orbiter.feature.editor.TimelineBlock
 import com.orbiter.feature.editor.TimelineStyle
+import com.orbiter.feature.editor.displayName
+import com.orbiter.feature.editor.shortLabel
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -447,7 +450,33 @@ private fun DrawScope.drawTimeline(
         }
     }
 
-    // 4. Trim handles on the selected clip — fade, never pop in.
+    // 4. Effect and blend badges, after the clip body and before the trim handles.
+    state.tracks.forEachIndexed { index, track ->
+        val rowTop = rulerHeightPx + index * rowHeightPx
+        track.blocks.forEach { block ->
+            if (block.effect == null && block.blend == BlendMode.NORMAL) return@forEach
+            val geometry = blockGeometry(
+                block = block,
+                ppsPx = ppsPx,
+                scrollPx = scrollPx,
+                rowTop = rowTop,
+                minWidthPx = minClipWidthPx,
+                selected = block.id == state.selectedClipId,
+                trimEdge = trimEdge,
+                trimDeltaPx = trimDeltaPx,
+                moveDelta = if (block.id == movingClipId) moveDelta else Offset.Zero,
+            )
+            drawClipBadges(
+                block = block,
+                left = geometry.left,
+                top = geometry.top,
+                width = geometry.width,
+                height = rowHeightPx,
+            )
+        }
+    }
+
+    // 5. Trim handles on the selected clip — fade, never pop in.
     if (handlesAlpha > 0.01f) {
         val selected = state.tracks.firstNotNullOfOrNull { track ->
             track.blocks.firstOrNull { it.id == state.selectedClipId }
@@ -576,6 +605,52 @@ private fun DrawScope.drawTimeline(
         }
     }
 
+}
+
+private fun DrawScope.drawClipBadges(
+    block: TimelineBlock,
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+) {
+    if (width <= 0f || height <= 0f) return
+    val labels = buildList {
+        block.effect?.let { add(it.type.shortLabel()) }
+        if (block.blend != BlendMode.NORMAL) add(block.blend.displayName())
+    }
+    if (labels.isEmpty()) return
+
+    val textSize = 9.sp.toPx()
+    val padX = 3.dp.toPx()
+    val padY = 1.dp.toPx()
+    val gap = 1.5.dp.toPx()
+    val inset = 2.dp.toPx()
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        color = Color.White.toArgb()
+        this.textSize = textSize
+    }
+    var y = top + inset
+    labels.forEach { label ->
+        val badgeWidth = (paint.measureText(label) + padX * 2f)
+            .coerceAtMost((width - inset * 2f).coerceAtLeast(0f))
+        val badgeHeight = textSize + padY * 2f
+        if (badgeWidth <= 0f || y + badgeHeight > top + height) return
+        drawRoundRect(
+            color = TimelineTokens.effectLayer.copy(alpha = 0.92f),
+            topLeft = Offset(left + inset, y),
+            size = Size(badgeWidth, badgeHeight),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+        )
+        drawContext.canvas.nativeCanvas.drawText(
+            label,
+            left + inset + padX,
+            y + badgeHeight - padY,
+            paint,
+        )
+        y += badgeHeight + gap
+    }
 }
 
 private fun DrawScope.drawClipContent(

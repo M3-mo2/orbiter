@@ -293,6 +293,8 @@ fun EditorScreen(
         ) {
             ToolOptionsSheet(
                 tool = lastTool,
+                uiState = uiState,
+                onEvent = onEvent,
                 onClose = { activeTool = null },
             )
         }
@@ -302,27 +304,45 @@ fun EditorScreen(
 @Composable
 private fun ToolOptionsSheet(
     tool: EditorTool,
+    uiState: EditorUiState,
+    onEvent: (EditorEvent) -> Unit,
     onClose: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-            .background(OrbiterPalette.Surface)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ToolGlyph(tool = tool, tint = OrbiterPalette.Accent)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = "${tool.label} options",
-            color = OrbiterPalette.OnSurface,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
+    when (tool) {
+        EditorTool.EFFECTS -> EffectsSheet(
+            uiState = uiState,
+            onEvent = onEvent,
+            initialTab = EffectsTab.EFFECT,
+            onClose = onClose,
         )
-        TextButton(onClick = onClose) {
-            Text(text = "Done", color = OrbiterPalette.Accent)
+
+        EditorTool.TRANSITION -> EffectsSheet(
+            uiState = uiState,
+            onEvent = onEvent,
+            initialTab = EffectsTab.TRANSITION,
+            onClose = onClose,
+        )
+
+        else -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                .background(OrbiterPalette.Surface)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ToolGlyph(tool = tool, tint = OrbiterPalette.Accent)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "${tool.label} options",
+                color = OrbiterPalette.OnSurface,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onClose) {
+                Text(text = "Done", color = OrbiterPalette.Accent)
+            }
         }
     }
 }

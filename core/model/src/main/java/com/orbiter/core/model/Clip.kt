@@ -11,6 +11,10 @@ data class Clip(
     val trimEndMs: Long,
     val speed: Float,
     val volumePercent: Int,
+    val effect: EffectSpec? = null,
+    val blend: BlendMode = BlendMode.NORMAL,
+    val opacity: Float = 1f,
+    val transition: TransitionType? = null,
 ) {
     val timelineDurationMs: Long
         get() {

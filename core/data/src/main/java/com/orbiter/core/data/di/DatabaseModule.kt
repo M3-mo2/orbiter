@@ -21,7 +21,9 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): OrbiterDatabase =
-        Room.databaseBuilder(context, OrbiterDatabase::class.java, OrbiterDatabase.NAME).build()
+        Room.databaseBuilder(context, OrbiterDatabase::class.java, OrbiterDatabase.NAME)
+            .addMigrations(OrbiterDatabase.MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideProjectDao(database: OrbiterDatabase): ProjectDao = database.projectDao()

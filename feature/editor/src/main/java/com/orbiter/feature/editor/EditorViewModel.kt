@@ -198,6 +198,10 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.TrimClip -> trimClip(event)
             is EditorEvent.MoveClip -> moveClip(event)
             is EditorEvent.DeleteClip -> deleteSelectedClip()
+            is EditorEvent.ApplyClipEffect -> applyClipEffect(event)
+            is EditorEvent.SetClipBlend -> setClipBlend(event)
+            is EditorEvent.SetClipOpacity -> setClipOpacity(event)
+            is EditorEvent.ApplyTransition -> applyTransition(event)
             is EditorEvent.Zoom -> updateState {
                 it.copy(
                     pixelsPerSecond = event.pixelsPerSecond.coerceIn(
@@ -428,6 +432,54 @@ class EditorViewModel @Inject constructor(
             }
         }.filter { it >= 0L && !overlaps(it) }
         return candidates.minByOrNull { kotlin.math.abs(it - requestedStart) }
+    }
+
+    private fun applyClipEffect(event: EditorEvent.ApplyClipEffect) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val effect = event.effect?.let { spec ->
+                spec.copy(intensity = spec.intensity.coerceIn(0f, 1f))
+            }
+            if (clip.effect == effect) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(effect = effect))
+            updateHistoryFlags()
+        }
+    }
+
+    private fun setClipBlend(event: EditorEvent.SetClipBlend) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            if (clip.blend == event.blend) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(blend = event.blend))
+            updateHistoryFlags()
+        }
+    }
+
+    private fun setClipOpacity(event: EditorEvent.SetClipOpacity) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            val opacity = event.opacity.coerceIn(0f, 1f)
+            if (clip.opacity == opacity) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(opacity = opacity))
+            updateHistoryFlags()
+        }
+    }
+
+    private fun applyTransition(event: EditorEvent.ApplyTransition) {
+        if (projectId == null) return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            if (clip.transition == event.transition) return@launch
+            pushUndo()
+            repository.updateClip(clip.copy(transition = event.transition))
+            updateHistoryFlags()
+        }
     }
 
     private fun deleteSelectedClip() {

@@ -3,9 +3,12 @@
 package com.orbiter.feature.editor
 
 import androidx.media3.common.MediaItem
+import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
+import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
+import com.orbiter.core.model.TransitionType
 import com.orbiter.core.ui.timeline.TimelineTokens
 
 /** The visual family of a block on the timeline. */
@@ -35,6 +38,10 @@ data class TimelineBlock(
     val title: String,
     val style: TimelineStyle,
     val editable: Boolean,
+    val effect: EffectSpec? = null,
+    val blend: BlendMode = BlendMode.NORMAL,
+    val opacity: Float = 1f,
+    val transition: TransitionType? = null,
 )
 
 data class TimelineTrack(
@@ -128,6 +135,10 @@ sealed interface EditorEvent {
         val newTrackIndex: Int,
     ) : EditorEvent
     data class DeleteClip(val clipId: String) : EditorEvent
+    data class ApplyClipEffect(val clipId: String, val effect: EffectSpec?) : EditorEvent
+    data class SetClipBlend(val clipId: String, val blend: BlendMode) : EditorEvent
+    data class SetClipOpacity(val clipId: String, val opacity: Float) : EditorEvent
+    data class ApplyTransition(val clipId: String, val transition: TransitionType?) : EditorEvent
     data class Zoom(val pixelsPerSecond: Float) : EditorEvent
     data class ToolPressed(val tool: EditorTool) : EditorEvent
 }
@@ -215,4 +226,8 @@ private fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = Timeline
     title = sourceUri.substringAfterLast('/').ifEmpty { "Clip" },
     style = style,
     editable = true,
+    effect = effect,
+    blend = blend,
+    opacity = opacity,
+    transition = transition,
 )

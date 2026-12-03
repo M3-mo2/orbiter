@@ -7,6 +7,7 @@ import com.orbiter.core.data.db.entity.LayerEntity
 import com.orbiter.core.data.db.entity.ProjectEntity
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.AudioSettings
+import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.EffectType
@@ -14,6 +15,7 @@ import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.LayerTransform
 import com.orbiter.core.model.Project
+import com.orbiter.core.model.TransitionType
 
 fun ProjectEntity.toModel(): Project = Project(
     id = id,
@@ -46,6 +48,15 @@ fun ClipEntity.toModel(): Clip = Clip(
     trimEndMs = trimEndMs,
     speed = speed,
     volumePercent = volumePercent,
+    effect = effectType?.let { type ->
+        EffectSpec(
+            type = type.toEffectType(),
+            intensity = effectIntensity ?: 1f,
+        )
+    },
+    blend = blendMode.toBlendMode(),
+    opacity = opacity,
+    transition = transitionType?.toTransitionType(),
 )
 
 fun Clip.toEntity(): ClipEntity = ClipEntity(
@@ -59,6 +70,11 @@ fun Clip.toEntity(): ClipEntity = ClipEntity(
     trimEndMs = trimEndMs,
     speed = speed,
     volumePercent = volumePercent,
+    effectType = effect?.type?.name,
+    effectIntensity = effect?.intensity,
+    blendMode = blend.name,
+    opacity = opacity,
+    transitionType = transition?.name,
 )
 
 fun LayerEntity.toModel(): Layer = Layer(
@@ -128,3 +144,9 @@ private fun String.toLayerKind(): LayerKind =
 
 private fun String.toEffectType(): EffectType =
     EffectType.entries.firstOrNull { it.name == this } ?: EffectType.BLUR_BOX
+
+private fun String.toBlendMode(): BlendMode =
+    BlendMode.entries.firstOrNull { it.name == this } ?: BlendMode.NORMAL
+
+private fun String.toTransitionType(): TransitionType? =
+    TransitionType.entries.firstOrNull { it.name == this }

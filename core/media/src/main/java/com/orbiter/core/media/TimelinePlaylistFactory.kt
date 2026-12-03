@@ -62,15 +62,18 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
                     return@forEach
                 }
 
-                items += MediaItem.Builder()
-                    .setUri(clip.sourceUri)
-                    .setClippingConfiguration(
-                        MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(trimStartMs)
-                            .setEndPositionMs(trimEndMs)
-                            .build(),
-                    )
-                    .build()
+                items += applyPreviewEffects(
+                    MediaItem.Builder()
+                        .setUri(clip.sourceUri)
+                        .setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(trimStartMs)
+                                .setEndPositionMs(trimEndMs)
+                                .build(),
+                        )
+                        .build(),
+                    clip,
+                )
                 durationMs += clip.timelineDurationMs.coerceAtLeast(0L)
             }
 
