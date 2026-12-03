@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.ui.theme.OrbiterTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,13 +66,42 @@ class CreateProjectScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Crop mode").assertDoesNotExist()
+        composeRule.onNodeWithText("Crop Setting").assertDoesNotExist()
 
         composeRule.onNodeWithTag("advanced-toggle").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Crop mode").assertIsDisplayed()
-        composeRule.onNodeWithText("Length").assertIsDisplayed()
-        composeRule.onNodeWithText("Transition length").assertIsDisplayed()
+        composeRule.onNodeWithText("Crop Setting").assertIsDisplayed()
+        composeRule.onNodeWithText("Photo Duration").assertIsDisplayed()
+        composeRule.onNodeWithText("Transition Duration").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the six labels appear in the reference order when advanced is open`() {
+        composeRule.setContent {
+            OrbiterTheme {
+                CreateProjectScreen(
+                    uiState = CreateProjectUiState(advancedExpanded = true),
+                    onEvent = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+
+        val labels = listOf(
+            "New Project",
+            "Aspect Ratio",
+            "Advanced",
+            "Crop Setting",
+            "Photo Duration",
+            "Transition Duration",
+        )
+        val tops = labels.map { label ->
+            composeRule.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
+        }
+        tops.zipWithNext().forEach { (above, below) ->
+            assertTrue("$labels must be laid out top to bottom", below >= above)
+        }
     }
 }

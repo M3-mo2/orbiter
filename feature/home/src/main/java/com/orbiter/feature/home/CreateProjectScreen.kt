@@ -6,11 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,8 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +48,7 @@ import com.orbiter.core.model.ImageFit
 import com.orbiter.core.ui.component.OrbiterButton
 import com.orbiter.core.ui.component.OrbiterTextField
 import com.orbiter.core.ui.component.OrbiterToolbar
+import com.orbiter.core.ui.theme.KineMasterColors
 import com.orbiter.core.ui.theme.OrbiterPalette
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -103,7 +100,7 @@ fun CreateProjectScreen(
             .testTag("create-project-screen"),
     ) {
         OrbiterToolbar(
-            title = "New project",
+            title = "Create New",
             leadingIcon = Icons.Default.Close,
             onLeadingClick = { onEvent(CreateProjectEvent.Close) },
             modifier = Modifier.testTag("create.toolbar"),
@@ -115,9 +112,10 @@ fun CreateProjectScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             Text(
-                text = "Name",
-                fontSize = 13.sp,
-                color = OrbiterPalette.AccentMuted,
+                text = "New Project",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KineMasterColors.km5_w100,
             )
             Spacer(modifier = Modifier.height(8.dp))
             OrbiterTextField(
@@ -126,18 +124,17 @@ fun CreateProjectScreen(
                 hint = "Project name",
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(44.dp)
                     .focusRequester(focusRequester)
                     .testTag("project-name-field"),
             )
             Spacer(modifier = Modifier.height(20.dp))
             Text(
-                text = "Aspect ratio",
+                text = "Aspect Ratio",
                 fontSize = 13.sp,
-                color = OrbiterPalette.AccentMuted,
+                color = KineMasterColors.km5_dg3_w60,
             )
             Spacer(modifier = Modifier.height(10.dp))
-            AspectRatioPreview(aspectRatio = uiState.aspectRatio)
-            Spacer(modifier = Modifier.height(12.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -168,12 +165,12 @@ fun CreateProjectScreen(
                     modifier = Modifier.weight(1f),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = OrbiterPalette.OnBackground,
+                    color = KineMasterColors.km5_w100,
                 )
                 Text(
                     text = if (uiState.advancedExpanded) "\u2212" else "+",
                     fontSize = 20.sp,
-                    color = OrbiterPalette.Accent,
+                    color = KineMasterColors.km5_red2,
                 )
             }
             AnimatedVisibility(
@@ -183,9 +180,9 @@ fun CreateProjectScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Crop mode",
+                        text = "Crop Setting",
                         fontSize = 13.sp,
-                        color = OrbiterPalette.AccentMuted,
+                        color = KineMasterColors.km5_dg3_w60,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     FlowRow(
@@ -205,8 +202,11 @@ fun CreateProjectScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(20.dp))
+                    DurationRow(
+                        label = "Photo Duration",
+                        valueMs = uiState.defaultPhotoDurationMs,
+                    )
                     DurationSlider(
-                        label = "Length",
                         valueMs = uiState.defaultPhotoDurationMs,
                         valueRange = 500f..10_000f,
                         onValueChange = {
@@ -214,8 +214,11 @@ fun CreateProjectScreen(
                         },
                     )
                     Spacer(modifier = Modifier.height(12.dp))
+                    DurationRow(
+                        label = "Transition Duration",
+                        valueMs = uiState.defaultTransitionMs,
+                    )
                     DurationSlider(
-                        label = "Transition length",
                         valueMs = uiState.defaultTransitionMs,
                         valueRange = 0f..5_000f,
                         onValueChange = {
@@ -226,12 +229,13 @@ fun CreateProjectScreen(
             }
         }
         OrbiterButton(
-            text = "Create",
+            text = "Create New",
             onClick = { onEvent(CreateProjectEvent.Create) },
             enabled = !uiState.isCreating,
             loading = uiState.isCreating,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
                 .testTag("create-project-button"),
         )
     }
@@ -266,75 +270,41 @@ private fun ChoiceChip(
 }
 
 @Composable
-private fun AspectRatioPreview(aspectRatio: AspectRatio) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(180.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(OrbiterPalette.Surface),
-        contentAlignment = Alignment.Center,
+private fun DurationRow(label: String, valueMs: Long) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val ratio = aspectRatio.value
-            var frameWidth = maxWidth
-            var frameHeight = frameWidth / ratio
-            if (frameHeight > maxHeight) {
-                frameHeight = maxHeight
-                frameWidth = frameHeight * ratio
-            }
-            Box(
-                modifier = Modifier
-                    .size(frameWidth, frameHeight)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(OrbiterPalette.Elevated)
-                    .border(
-                        width = 1.dp,
-                        color = OrbiterPalette.AccentMuted,
-                        shape = RoundedCornerShape(8.dp),
-                    ),
-            )
-        }
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            fontSize = 13.sp,
+            color = KineMasterColors.km5_dg3_w60,
+        )
+        Text(
+            text = formatDuration(valueMs),
+            fontSize = 13.sp,
+            color = KineMasterColors.km5_e4e5e7,
+        )
     }
 }
 
 @Composable
 private fun DurationSlider(
-    label: String,
     valueMs: Long,
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Long) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                modifier = Modifier.weight(1f),
-                fontSize = 13.sp,
-                color = OrbiterPalette.AccentMuted,
-            )
-            Text(
-                text = formatDuration(valueMs),
-                fontSize = 13.sp,
-                color = OrbiterPalette.OnBackground,
-            )
-        }
-        Slider(
-            value = valueMs.toFloat().coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = { onValueChange(it.roundToLong()) },
-            valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = OrbiterPalette.Accent,
-                activeTrackColor = OrbiterPalette.Accent,
-                inactiveTrackColor = OrbiterPalette.Selected,
-            ),
-        )
-    }
+    Slider(
+        value = valueMs.toFloat().coerceIn(valueRange.start, valueRange.endInclusive),
+        onValueChange = { onValueChange(it.roundToLong()) },
+        valueRange = valueRange,
+        colors = SliderDefaults.colors(
+            thumbColor = KineMasterColors.km5_red2,
+            activeTrackColor = KineMasterColors.km5_red2,
+            inactiveTrackColor = KineMasterColors.km5_dg1,
+        ),
+    )
 }
 
 private fun ImageFit.label(): String = when (this) {
