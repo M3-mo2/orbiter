@@ -28,7 +28,7 @@ class ClipLayerOptionsTest {
 
     @Test
     fun `opacity 0_5 survives closing and reopening the editor`() {
-        val repository = OptionsRepository(listOf(clip("c1", startMs = 0L)))
+        val repository = ClipLayerOptionsRepository(listOf(clip("c1", startMs = 0L)))
         val first = viewModel(repository)
         first.open("p1")
         drain()
@@ -49,7 +49,7 @@ class ClipLayerOptionsTest {
 
     @Test
     fun `raising an audio clip moves it one track when the target is free`() {
-        val repository = OptionsRepository(
+        val repository = ClipLayerOptionsRepository(
             listOf(
                 clip("v", startMs = 0L, trackIndex = 0),
                 clip("a", startMs = 0L, trackIndex = 1),
@@ -68,7 +68,7 @@ class ClipLayerOptionsTest {
 
     @Test
     fun `a layer move into an occupied lane is refused`() {
-        val repository = OptionsRepository(
+        val repository = ClipLayerOptionsRepository(
             listOf(
                 clip("a", startMs = 0L, durationMs = 3_000L),
                 clip("b", startMs = 0L, durationMs = 3_000L),
@@ -89,7 +89,7 @@ class ClipLayerOptionsTest {
 
     @Test
     fun `a video clip lowered into a free slot reaches the next lane`() {
-        val repository = OptionsRepository(
+        val repository = ClipLayerOptionsRepository(
             listOf(
                 clip("a", startMs = 0L, durationMs = 3_000L),
                 clip("c", startMs = 1_000L, durationMs = 1_000L),
@@ -110,7 +110,7 @@ class ClipLayerOptionsTest {
 
     @Test
     fun `to front and to back reach the first and last audio track`() {
-        val repository = OptionsRepository(
+        val repository = ClipLayerOptionsRepository(
             listOf(
                 clip("a", startMs = 0L, durationMs = 1_000L, trackIndex = 1),
                 clip("b", startMs = 1_000L, durationMs = 1_000L, trackIndex = 2),
@@ -162,7 +162,7 @@ class ClipLayerOptionsTest {
     )
 }
 
-private class OptionsRepository(initialClips: List<Clip>) : ProjectRepository {
+private class ClipLayerOptionsRepository(initialClips: List<Clip>) : ProjectRepository {
     private var project = Project(
         id = "p1",
         name = "Options",
