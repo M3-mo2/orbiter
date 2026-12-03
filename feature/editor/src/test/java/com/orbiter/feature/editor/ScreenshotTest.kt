@@ -261,4 +261,75 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Test
+    @Config(sdk = [33], qualifiers = "w800dp-h400dp-land-xhdpi")
+    fun `layer popup open`() {
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Layer menu",
+            tracks = listOf(
+                TimelineTrack(
+                    key = "video-0",
+                    style = TimelineStyle.VIDEO,
+                    blocks = listOf(clip("a", TimelineStyle.VIDEO, 0L)),
+                ),
+            ),
+            totalDurationMs = 4_000L,
+            compositionDurationMs = 4_000L,
+            playheadMs = 1_000L,
+        )
+        render("layer-popup", 1600, 800) {
+            EditorScreen(
+                uiState = state,
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+                initialTool = EditorTool.LAYER,
+            )
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], qualifiers = "w800dp-h400dp-land-xhdpi")
+    fun `a selected text layer shows its in place editor`() {
+        val text = TimelineBlock(
+            id = "title",
+            startMs = 1_000L,
+            durationMs = 4_000L,
+            trimStartMs = 1_000L,
+            trimEndMs = 5_000L,
+            sourceDurationMs = 5_000L,
+            speed = 1f,
+            title = "Travel 2026",
+            style = TimelineStyle.TEXT,
+            editable = true,
+            isLayer = true,
+            layerText = "Travel 2026",
+            layerColorArgb = 0xFFE4BD1E.toInt(),
+            layerFontSizeSp = 28f,
+        )
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Text layer",
+            tracks = listOf(
+                TimelineTrack(key = "video-0", style = TimelineStyle.VIDEO, blocks = listOf(clip("a", TimelineStyle.VIDEO, 0L))),
+                TimelineTrack(key = "layer-title", style = TimelineStyle.TEXT, blocks = listOf(text)),
+            ),
+            totalDurationMs = 5_000L,
+            compositionDurationMs = 5_000L,
+            playheadMs = 2_500L,
+            selectedClipId = "title",
+        )
+        render("layer-text-editor", 1600, 800) {
+            EditorScreen(
+                uiState = state,
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
 }

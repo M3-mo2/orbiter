@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -195,34 +197,53 @@ private fun LayerOptionsColumns(
             },
         )
         if (block.style == TimelineStyle.TEXT) {
+            // The caret starts at the end: a field that opens with the caret before existing
+            // text types into the wrong place, which is what the render test caught.
             var text by remember(block.id, block.layerText) {
-                mutableStateOf(block.layerText)
+                mutableStateOf(
+                    TextFieldValue(
+                        text = block.layerText,
+                        selection = TextRange(block.layerText.length),
+                    ),
+                )
             }
             var sizeSp by remember(block.id, block.layerFontSizeSp) {
                 mutableFloatStateOf(block.layerFontSizeSp)
             }
             var appliedToAll by remember(block.id) { mutableStateOf(false) }
-            BasicTextField(
-                value = text,
-                onValueChange = {
-                    text = it
-                    onEvent(EditorEvent.SetLayerText(block.id, it))
-                },
-                singleLine = false,
-                textStyle = TextStyle(
-                    color = Color(block.layerColorArgb),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                cursorBrush = SolidColor(OrbiterPalette.Accent),
+            // The tag and the height go on a container, not on the field: a BasicTextField
+            // reports the height of its text run, not the height it was given, so a tag on the
+            // field measures 26 dp while the box the user sees is 44.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(OrbiterPalette.Surface)
-                    .testTag("editor.layer.options.text")
+                    // The tag must come before the padding: a modifier chain runs outside in,
+                    // so a tag placed after 9 dp of vertical padding reports 26 dp, not 44.
+                    .testTag("editor.layer.options.textBox")
                     .padding(horizontal = 10.dp, vertical = 9.dp),
-            )
+                contentAlignment = androidx.compose.ui.Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        onEvent(EditorEvent.SetLayerText(block.id, it.text))
+                    },
+                    singleLine = false,
+                    textStyle = TextStyle(
+                        color = Color(block.layerColorArgb),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    cursorBrush = SolidColor(OrbiterPalette.Accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor.layer.options.text"),
+                )
+            }
             TextButton(
                 onClick = {
                     onEvent(ApplyTextStyleToAll(block.id))

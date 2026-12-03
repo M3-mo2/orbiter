@@ -171,8 +171,10 @@ fun EditorScreen(
     modifier: Modifier = Modifier,
     /** Lets a render test supply items instead of querying the device's MediaStore. */
     mediaBrowserItems: List<MediaBrowserItem>? = null,
+    /** Lets a render test open a tool so the panel it drives can be captured. */
+    initialTool: EditorTool? = null,
 ) {
-    var activeTool by rememberSaveable { mutableStateOf<EditorTool?>(null) }
+    var activeTool by rememberSaveable { mutableStateOf(initialTool) }
     var handwritingOpen by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current

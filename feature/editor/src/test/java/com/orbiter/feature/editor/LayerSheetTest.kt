@@ -40,7 +40,7 @@ class LayerSheetTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("editor.layerMenu.popup")
+        composeRule.onNodeWithTag("editor.layerMenu.popup", useUnmergedTree = true)
             .assertWidthIsEqualTo(160.dp)
             .assertHeightIsEqualTo(196.dp)
         composeRule.onNodeWithTag("editor.layerMenu.column")
@@ -91,7 +91,7 @@ class LayerSheetTest {
 
         composeRule.onNodeWithText("Layer").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("editor.layerMenu.popup").assertExists()
+        composeRule.onNodeWithTag("editor.layerMenu.popup", useUnmergedTree = true).assertExists()
 
         composeRule.onNodeWithText("Text").performClick()
         composeRule.waitForIdle()
@@ -123,7 +123,7 @@ class LayerSheetTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Effect layers are not ready yet.").assertExists()
-        composeRule.onNodeWithTag("editor.layerMenu.popup").assertExists()
+        composeRule.onNodeWithTag("editor.layerMenu.popup", useUnmergedTree = true).assertExists()
         assertTrue(events.none { it is EditorEvent.AddTextLayer })
         assertTrue(events.none { it is EditorEvent.AddStickerLayer })
     }
@@ -142,12 +142,14 @@ class LayerSheetTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("editor.layer.options.text")
+        composeRule.onNodeWithTag("editor.layer.options.textBox")
             .assertHeightIsEqualTo(44.dp)
         composeRule.onNodeWithTag("editor.layer.options.text").performTextInput("Hi")
         composeRule.waitForIdle()
         assertTrue(
-            events.any { it is EditorEvent.SetLayerText && it.text == "Hi" },
+            "typing appends to the layer's text, so the event should carry HelloHi: " +
+                events.filterIsInstance<EditorEvent.SetLayerText>().map { it.text },
+            events.any { it is EditorEvent.SetLayerText && it.text == "HelloHi" },
         )
 
         composeRule.onNodeWithTag("editor.layer.options.applyAll").performClick()
