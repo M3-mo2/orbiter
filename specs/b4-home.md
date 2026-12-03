@@ -91,3 +91,18 @@ feat(home): the reference's project gallery — 132x102 cards, four tabs, the gu
 
 Body: the four tab titles, the card size, the guide height and the six dialog labels, each with
 the file it came from.
+
+## Reading the reference without drowning
+
+`/home/zerops/rea/work/dec/res/values/strings.xml` is 230 KB and `public.xml` is 925 KB. Reading
+either whole fills your context and you get killed before writing a line of code — that is exactly
+how the first attempt at this task ended, after seven minutes, with nothing written.
+
+**Every string and number you need is already quoted in this spec.** Do not open `strings.xml`,
+`public.xml`, `attrs.xml`, or `ids.xml`. If you believe one is missing, grep for that single name:
+
+```
+grep -o '<string name="home_more_button">[^<]*' /home/zerops/rea/work/dec/res/values/strings.xml
+```
+
+One name, one line. Never `cat`. Never read a layout this spec did not name.
