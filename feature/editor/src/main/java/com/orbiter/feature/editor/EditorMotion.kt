@@ -17,6 +17,13 @@ object EditorMotion {
     /** option_panel_slide_in.xml / option_panel_fade_in.xml — 200 ms accelerate. */
     const val PANEL_MS = 200
 
+    /**
+     * option_panel_slide_in.xml / option_panel_slide_out.xml — the panel translates on X by
+     * 100% of its own width, accelerating in and decelerating out, over config_shortAnimTime.
+     * It does NOT rise from the bottom; slide_in_bottom.xml belongs to a different surface.
+     */
+    const val PANEL_SLIDE_FROM_RIGHT = true
+
     /** slide_in_bottom.xml / slide_out_bottom.xml — 350 ms decelerate. */
     const val BAR_MS = 350
 
@@ -35,8 +42,14 @@ object EditorMotion {
     /** @android:anim/decelerate_interpolator — starts fast, ends slow. */
     val Decelerate: Easing = LinearOutSlowInEasing
 
-    /** fragment_fast_out_extra_slow_in.xml — fast departure, extra-slow arrival. */
-    val Standard: Easing = CubicBezierEasing(0.05f, 0f, 0.133f, 0.4f)
+    /**
+     * fragment_fast_out_extra_slow_in.xml — fast departure, extra-slow arrival.
+     *
+     * That file is a pathData with two cubic segments; it cannot be expressed exactly as one
+     * bezier. `0.05,0 -> 0.25,1` is the outer envelope of both segments, which is what the eye
+     * reads: it leaves almost flat, then covers 40% of the distance in the first sixth.
+     */
+    val Standard: Easing = CubicBezierEasing(0.05f, 0f, 0.25f, 1f)
 
     fun <T> panelIn() = tween<T>(durationMillis = PANEL_MS, easing = Accelerate)
 

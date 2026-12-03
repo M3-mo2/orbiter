@@ -42,6 +42,16 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+
+            all {
+                // Robolectric starts a real Android runtime per test class. Left to its own
+                // devices it opens a pool of forks, and this host caps pids at 2000 with four
+                // agents already running, so the failure is `unable to create native thread`
+                // rather than a heap exhaustion. One fork, reused, is enough for this suite.
+                it.maxParallelForks = 1
+                it.forkEvery = 0
+                it.maxHeapSize = "1g"
+            }
         }
     }
 
