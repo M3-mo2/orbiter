@@ -47,6 +47,7 @@ class HomeViewModel @Inject constructor(
                 it.copy(dialog = HomeDialog.Actions(event.project.id, event.project.name))
             }
 
+            is HomeEvent.DuplicateProject -> duplicateProject(event.projectId)
             HomeEvent.DismissDialog -> _uiState.update { it.copy(dialog = null) }
             is HomeEvent.StartRename -> _uiState.update {
                 it.copy(dialog = HomeDialog.Rename(event.projectId, event.currentName))
@@ -71,6 +72,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    private fun duplicateProject(projectId: String) {
+        viewModelScope.launch {
+            val source = repository.getProject(projectId)
+            if (source != null) {
+                createProject(copyName(source.name, _uiState.value.projects), source.aspectRatio)
+            }
+            _uiState.update { it.copy(dialog = null) }
+        }
+    }
+
     private fun confirmRename(projectId: String, name: String) {
         viewModelScope.launch {
             if (name.isNotBlank()) {
@@ -85,6 +96,17 @@ class HomeViewModel @Inject constructor(
             deleteProject(projectId)
             _uiState.update { it.copy(dialog = null) }
         }
+    }
+
+    private fun copyName(name: String, projects: List<Project>): String {
+        val used = projects.mapTo(mutableSetOf()) { it.name }
+        var index = 2
+        var candidate = "$name copy"
+        while (candidate in used) {
+            candidate = "$name copy $index"
+            index++
+        }
+        return candidate
     }
 
     private fun nextProjectName(projects: List<Project>): String {

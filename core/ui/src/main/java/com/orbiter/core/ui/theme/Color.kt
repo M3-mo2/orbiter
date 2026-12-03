@@ -12,6 +12,8 @@ object OrbiterPalette {
     val AccentMuted = Color(0xFF89CDD1)
     val OnBackground = Color(0xFFE4E5E7)
     val OnSurface = Color(0xFFE4E5E7)
+    val Muted = Color(0xFF8F9094)
+    val Card = Color(0xFF191C23)
     val OnAccent = Color(0xFF03211F)
     val Error = Color(0xFFF95050)
 }
