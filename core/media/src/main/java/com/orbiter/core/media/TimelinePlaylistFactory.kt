@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.orbiter.core.model.Clip
@@ -68,18 +69,7 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
                     MediaItem.Builder()
                         .setMediaId(clip.id)
                         .setUri(clip.sourceUri)
-                        .setTag(
-                            ClipAudioInfo(
-                                clipId = clip.id,
-                                startMs = clip.startMs.coerceAtLeast(0L),
-                                durationMs = clip.timelineDurationMs.coerceAtLeast(0L),
-                                volumePercent = clip.volumePercent,
-                                fadeInMs = clip.fadeInMs,
-                                fadeOutMs = clip.fadeOutMs,
-                                isMuted = clip.isMuted,
-                                transitionDurationMs = clip.transitionDurationMs,
-                            ),
-                        )
+                        .setTag(clip.toClipAudioInfo())
                         .setClippingConfiguration(
                             MediaItem.ClippingConfiguration.Builder()
                                 .setStartPositionMs(trimStartMs)
@@ -107,12 +97,36 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
     fun previewPlayer(
         context: Context,
         gainProcessor: GainAudioProcessor = GainAudioProcessor(),
-    ): ExoPlayer = ExoPlayer.Builder(context)
-        .setRenderersFactory(GainRenderersFactory(context, gainProcessor))
-        .setHandleAudioBecomingNoisy(false)
-        .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ false)
-        .build()
+    ): ExoPlayer {
+        val player = ExoPlayer.Builder(context)
+            .setRenderersFactory(GainRenderersFactory(context, gainProcessor))
+            .setHandleAudioBecomingNoisy(false)
+            .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ false)
+            .build()
+        // ExoPlayer has no per-item playback rate. The factory installs the rate for the
+        // clip that is current, so the preview occupies the same timeline length as the
+        // clip's model duration and the exported file.
+        player.addListener(
+            object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    applyClipSpeed(player, mediaItem)
+                }
 
+                override fun onEvents(player: Player, events: Player.Events) {
+                    applyClipSpeed(player, player.currentMediaItem)
+                }
+            },
+        )
+        return player
+    }
+
+    private fun applyClipSpeed(player: Player, mediaItem: MediaItem?) {
+        val info = mediaItem?.localConfiguration?.tag as? ClipAudioInfo
+        val speed = (info?.speed ?: 1f).coerceAtLeast(Clip.MIN_SPEED)
+        if (player.playbackParameters.speed != speed) {
+            player.setPlaybackSpeed(speed)
+        }
+    }
 
     private fun canRead(sourceUri: String): Boolean {
         if (sourceUri.isBlank()) return false

@@ -22,10 +22,12 @@ import android.provider.MediaStore
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.Size
 import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.VideoCompositorSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.Effects
@@ -241,6 +243,7 @@ private fun editedItemFor(clip: Clip): EditedMediaItem {
     val mediaItem = MediaItem.Builder()
         .setMediaId(clip.id)
         .setUri(clip.sourceUri)
+        .setTag(clip.toClipAudioInfo())
         .setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder()
                 .setStartPositionMs(trimStartMs)
@@ -264,16 +267,23 @@ private fun editedItemFor(clip: Clip): EditedMediaItem {
 internal fun audioEffectsFor(clip: Clip): List<AudioProcessor> {
     val changesGain = clip.isMuted || clip.volumePercent != 100
     val changesFade = clip.fadeInMs > 0L || clip.fadeOutMs > 0L
-    if (!changesGain && !changesFade) return emptyList()
-    return listOf(
-        GainProcessor(
-            volumePercent = clip.volumePercent,
-            fadeInMs = clip.fadeInMs,
-            fadeOutMs = clip.fadeOutMs,
-            durationMs = clip.timelineDurationMs,
-            isMuted = clip.isMuted,
-        ),
-    )
+    val speed = clip.speed.coerceAtLeast(Clip.MIN_SPEED)
+    return buildList {
+        if (changesGain || changesFade) {
+            add(
+                GainProcessor(
+                    volumePercent = clip.volumePercent,
+                    fadeInMs = clip.fadeInMs,
+                    fadeOutMs = clip.fadeOutMs,
+                    durationMs = clip.timelineDurationMs,
+                    isMuted = clip.isMuted,
+                ),
+            )
+        }
+        if (speed != 1f) {
+            add(SonicAudioProcessor().apply { setSpeed(speed) })
+        }
+    }
 }
 
 /**
@@ -282,8 +292,15 @@ internal fun audioEffectsFor(clip: Clip): List<AudioProcessor> {
  * its own opacity while the project-level presentation stays on the composition.
  */
 internal fun videoEffectsFor(clip: Clip): List<Effect> {
+    val speed = clip.speed.coerceAtLeast(Clip.MIN_SPEED)
     val opacity = clip.opacity.coerceIn(0f, 1f)
-    return if (opacity < 1f) listOf(AlphaScale(opacity)) else emptyList()
+    return buildList {
+        // Media3 1.5.1 has no speed field on MediaItem or EditedMediaItem. Speed is a
+        // GlEffect set through EditedMediaItem.Builder.setEffects, and the effect reports
+        // the shortened presentation duration the Transformer uses for the sequence.
+        if (speed != 1f) add(SpeedChangeEffect(speed))
+        if (opacity < 1f) add(AlphaScale(opacity))
+    }
 }
 
 private fun overlaySequence(layer: Layer, rendered: RenderedLayer): EditedMediaItemSequence {
