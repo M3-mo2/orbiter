@@ -27,6 +27,10 @@ GROUPS = {
         "km5_373544", "km5_39384a", "km5_media_default", "pedit_background_color",
         "timeline_bg_color", "timeline_track_even_bg", "timeline_track_odd_bg",
         "duration_spinner_bg",
+        # The reference's Toolbar background, a translucent black that sits over the screen
+        # colour. Missed by the first pass because the font browser was the first screen to
+        # use a Toolbar.
+        "toolbar_background_color",
     ],
     "Text": [
         "km_white", "km5_white", "km5_w100", "km5_dg3_w60", "km5_dg3_w60_dark",

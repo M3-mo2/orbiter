@@ -113,6 +113,7 @@ fun LayerEntity.toModel(): Layer = Layer(
     fontSizeSp = fontSizeSp,
     stickerShape = stickerShape,
     contentUri = contentUri,
+    fontFamily = fontFamily,
 )
 
 fun Layer.toEntity(): LayerEntity = LayerEntity(
@@ -132,6 +133,7 @@ fun Layer.toEntity(): LayerEntity = LayerEntity(
     fontSizeSp = fontSizeSp,
     stickerShape = stickerShape,
     contentUri = contentUri,
+    fontFamily = fontFamily,
 )
 
 fun AudioSettingsEntity.toModel(): AudioSettings = AudioSettings(

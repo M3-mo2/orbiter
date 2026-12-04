@@ -28,6 +28,13 @@ data class Layer(
     val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP,
     val stickerShape: String? = null,
     val contentUri: String? = null,
+    /**
+     * The platform family name for a text layer, or null for the default face.
+     *
+     * Stored as a name rather than a Typeface so the value survives a process death and
+     * the database round trip; `OrbiterFonts.typeface` resolves it at draw time.
+     */
+    val fontFamily: String? = null,
 ) {
     val durationMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)

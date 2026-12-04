@@ -40,4 +40,5 @@ data class LayerEntity(
     val fontSizeSp: Float = 32f,
     val stickerShape: String? = null,
     val contentUri: String? = null,
+    val fontFamily: String? = null,
 )

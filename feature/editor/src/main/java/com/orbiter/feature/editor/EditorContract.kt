@@ -55,6 +55,8 @@ data class TimelineBlock(
     val layerText: String = "",
     val layerColorArgb: Int = 0xFFFFFFFF.toInt(),
     val layerFontSizeSp: Float = 32f,
+    /** Platform family name for a text layer; empty means the default face. */
+    val layerFontFamily: String = "",
     val layerStickerShape: String? = null,
     val layerContentUri: String? = null,
     val rotationQuarterTurns: Int = 0,
@@ -133,6 +135,8 @@ data class EditorUiState(
     val aspectRatio: AspectRatio = AspectRatio.RATIO_16_9,
     /** How the project fills its frame; the preview and the file both read it. */
     val imageFit: ImageFit = ImageFit.FIT,
+    /** The font browser is a full screen in the reference, not a sheet. */
+    val showFontBrowser: Boolean = false,
     val exportSheet: ExportSheetState? = null,
 ) {
     companion object {
@@ -385,6 +389,7 @@ internal fun Layer.toLayerTrack(): TimelineTrack {
         layerText = text,
         layerColorArgb = colorArgb,
         layerFontSizeSp = fontSizeSp,
+        layerFontFamily = fontFamily.orEmpty(),
         layerStickerShape = stickerShape,
         layerContentUri = contentUri,
     )

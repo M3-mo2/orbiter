@@ -319,6 +319,22 @@ fun EditorScreen(
             .fillMaxSize()
             .background(OrbiterPalette.Background),
     ) {
+        // The reference's FontBrowserActivity is a screen, not a sheet, so it covers the editor.
+        if (uiState.showFontBrowser) {
+            val textLayer = uiState.tracks
+                .flatMap { it.blocks }
+                .firstOrNull { it.id == uiState.selectedClipId }
+            FontBrowser(
+                selectedFamily = textLayer?.layerFontFamily?.ifBlank { null },
+                onPick = { family ->
+                    textLayer?.let {
+                        onEvent(SetLayerFontFamilyAndClose(it.id, family))
+                    } ?: onEvent(CloseFontBrowser)
+                },
+                onClose = { onEvent(CloseFontBrowser) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp),
@@ -1142,7 +1158,7 @@ private fun PreviewSurface(
 }
 
 @Composable
-private fun PlayGlyph(color: Color) {
+internal fun PlayGlyph(color: Color) {
     Canvas(modifier = Modifier.size(22.dp)) {
         val path = Path().apply {
             moveTo(size.width * 0.34f, size.height * 0.2f)
