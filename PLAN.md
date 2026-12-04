@@ -3,6 +3,36 @@
 Read this before starting anything. Every number here came from a tool, not from memory; the
 method is at the bottom so it can be repeated.
 
+## Where this stands
+
+**v0.9.7, published, verified by reading the artifact back:**
+`versionCode 907`, `versionName 0.9.7`, `minSdk 21`, four ABIs, 9 dex files, 14,842,748 bytes.
+244 tests across nine modules, zero failures.
+
+```
+https://github.com/M3-mo2/orbiter/releases/download/v0.9.7/orbiter-v0.9.7.apk
+```
+
+**Screens:** 16, against the reference's 31 activities of which 10 are editing surfaces.
+Home, project list, create, editor, media browser, clip options, layer menu, font browser,
+fullscreen input, crop, preview playback, export, settings, record.
+
+**No control in the app is disabled or apologetic.** That is the state the audit was driving at;
+`ClipOption.ANIMATION` was the last row still saying "not built yet" and it now drives a motion.
+
+**What is not done**, in the order it should be picked up:
+
+1. **Export has never run on a device.** Every export test asserts the `Composition` the exporter
+   builds; none of them encodes a file, because this host has no codec. This is the largest
+   untested surface in the project and the first thing to try on a phone.
+2. 21 of the reference's 31 activities are commerce, web views and capability probes, out of
+   scope. The 10th editing surface, `PreviewPlay`, is built; `Camcorder` is `ACTION_VIDEO_CAPTURE`
+   rather than the reference's own camera, deliberately, and has no in-app preview or retake.
+3. Crop is four sliders over a scaled frame, not uCrop's drag rectangle: the editor previews into
+   a `SurfaceView` the composable layer cannot see through, so a drag rectangle would move a box
+   without cropping anything.
+4. 57 animation XMLs in the reference are unexamined beyond the three easing curves used here.
+
 ## The reference
 
 KineMaster 6.0.3, decompiled at `/home/zerops/rea/work`.
