@@ -40,12 +40,13 @@ vector drawables, 93 selectors), and `assets/` (15 fonts).
 
 ## 3. Released state
 
-**v0.9.8 is published and verified** — `versionCode 908`, `versionName 0.9.8`, minSdk 21,
-four ABIs, 17,324,542 bytes.
+**v0.9.9 is published** — `versionCode 909`, `versionName 0.9.9`, minSdk 21, four ABIs.
 
 ```
-https://github.com/M3-mo2/orbiter/releases/download/v0.9.8/orbiter-v0.9.8.apk
+https://github.com/M3-mo2/orbiter/releases/download/v0.9.9/orbiter-v0.9.9.apk
 ```
+
+v0.9.8 before it: the reference's own 210 pngs, 181 vectors and 15 fonts.
 
 Test count history: 64 → 99 → 127 → 138 → 156 → 164 → 202 → 211 → 244 → 251 → **265**.
 
@@ -78,9 +79,9 @@ the visual work is split into seven units, written down in
 
 | unit | what | status |
 |---|---|---|
-| **W1** | Surfaces: rim + body + hairline; gradient primary | **DONE, uncommitted, green** |
-| **W2** | Timeline: 56dip clip lanes vs 36dip layer lanes | **DONE, uncommitted, green** |
-| **W3** | Accent colour = the reference's red, not teal | **DONE, uncommitted, green** |
+| **W1** | Surfaces: rim + body + hairline; gradient primary | **DONE — shipped in v0.9.9** |
+| **W2** | Timeline: 56dip clip lanes vs 36dip layer lanes | **DONE — shipped in v0.9.9** |
+| **W3** | Accent colour = the reference's red, not teal | **DONE — shipped in v0.9.9** |
 | **W4** | Panel chrome (`popup_bg_no_arrow.9`, `popup_shadow.9`) | not started |
 | **W5** | Effect tiles (`img_transition_bg*`, `btn_add_transition`, `fx_folder`) | not started |
 | **W6** | Selector states on every tappable thing | not started |
@@ -88,39 +89,23 @@ the visual work is split into seven units, written down in
 
 ### Resume here
 
-The working tree holds W1–W3, **all green (265 tests, zero failures)**, not committed:
+W1, W2 and W3 are committed and released as **v0.9.9** (265 tests, zero failures). The tree is
+clean. Nothing is half-finished — you can start W4 on a clean checkout.
+
+**First action on return:** start **W4 — panel chrome**.
 
 ```
- M core/ui/.../component/OrbiterButton.kt
- M core/ui/.../theme/Color.kt
- M core/ui/.../timeline/TimelineTokens.kt
- M core/ui/.../component/OrbiterComponentsTest.kt
- M feature/editor/.../EditorContract.kt
- M feature/editor/.../timeline/TimelineCanvas.kt
-?? core/ui/.../component/KineSurface.kt
-?? core/ui/.../component/KineSurfaceTest.kt
-?? core/ui/.../theme/AccentColourTest.kt
-?? docs/reference/surface-language.md
-?? feature/editor/.../TimelineRowHeightTest.kt
+git -C /home/zerops/projects/orbiter log --oneline -1     # expect the v0.9.9 commit
 ```
 
-**First action on return:**
+W4 is: the options panel and the layer popup draw their background from the reference's own
+nine-patches, `popup_bg_no_arrow.9.png` and `popup_shadow.9.png`, with row separators at the
+reference's 1dp and section headers at its sizes. Both assets are already in
+`core/ui/src/main/res/drawable-xxhdpi/`. The panels live in
+`feature/editor/src/main/java/com/orbiter/feature/editor/ClipOptionsPanel.kt` (1274 lines) and
+`LayerSheet.kt`.
 
-```bash
-cd /home/zerops/projects/orbiter
-# 1. commit and release W1-W3 as v0.9.9
-git add -A && git -c user.name='MoHaMeD' -c user.email='macrogemini27@gmail.com' commit
-T=$(cat ~/.gh_token)
-git push "https://git:$T@github.com/M3-mo2/orbiter.git" HEAD:master
-git tag -a v0.9.9 -m '0.9.9 - surfaces, lane heights, the reference red'
-git push -f "https://git:$T@github.com/M3-mo2/orbiter.git" v0.9.9
-# 2. then start W4
-```
-
-> **Branch note:** `git push HEAD:main` will fail — the branch here is `master`. Both exist on
-> GitHub and `master` is ahead.
-
----
+Then W5 (effect tiles), W6 (touch states), W7 (parity sweep).
 
 ## 5. The measured facts, so they never have to be re-derived
 
