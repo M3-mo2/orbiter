@@ -319,6 +319,23 @@ fun EditorScreen(
             .fillMaxSize()
             .background(OrbiterPalette.Background),
     ) {
+        // The reference types a text layer on a full screen of its own (fullscreeninput.xml).
+        if (uiState.showFullScreenInput) {
+            val textLayer = uiState.tracks
+                .flatMap { it.blocks }
+                .firstOrNull { it.id == uiState.selectedClipId }
+            if (textLayer != null) {
+                FullScreenInput(
+                    initialText = textLayer.layerText,
+                    fontFamily = textLayer.layerFontFamily,
+                    onConfirm = { text ->
+                        onEvent(EditorEvent.SetLayerText(textLayer.id, text))
+                        onEvent(CloseFullScreenInput)
+                    },
+                    onCancel = { onEvent(CloseFullScreenInput) },
+                )
+            }
+        }
         // The reference's FontBrowserActivity is a screen, not a sheet, so it covers the editor.
         if (uiState.showFontBrowser) {
             val textLayer = uiState.tracks

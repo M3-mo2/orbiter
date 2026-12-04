@@ -400,4 +400,16 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Test
+    fun `the full-screen text field, with its measured 105dp box`() {
+        render("fullscreen-input", 1600, 800) {
+            FullScreenInput(
+                initialText = "A long caption typed over the whole screen",
+                fontFamily = "serif",
+                onConfirm = {},
+                onCancel = {},
+            )
+        }
+    }
 }

@@ -258,6 +258,27 @@ private fun LayerOptionsColumns(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable { onEvent(OpenFullScreenInput) }
+                    .padding(vertical = 10.dp)
+                    .testTag("editor.layer.options.expand"),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    // The reference's own string for the long-text affordance.
+                    text = "Type in full screen",
+                    color = OrbiterPalette.Muted,
+                    fontSize = 9.sp,
+                )
+                Text(
+                    text = "↗",
+                    color = OrbiterPalette.Accent,
+                    fontSize = 13.sp,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
                     .clickable { onEvent(OpenFontBrowser) }
                     .padding(vertical = 10.dp)
                     .testTag("editor.layer.options.fontRow"),

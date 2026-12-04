@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
@@ -152,7 +153,7 @@ class LayerSheetTest {
             events.any { it is EditorEvent.SetLayerText && it.text == "HelloHi" },
         )
 
-        composeRule.onNodeWithTag("editor.layer.options.applyAll").performClick()
+        composeRule.onNodeWithTag("editor.layer.options.applyAll").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(events.any { it is ApplyTextStyleToAll && it.sourceLayerId == "text1" })
         composeRule.onNodeWithText("Applied to all text layers.").assertExists()

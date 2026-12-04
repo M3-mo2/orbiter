@@ -251,6 +251,8 @@ class EditorViewModel @Inject constructor(
             is SetLayerFontSize -> setLayerFontSize(event)
             is SetLayerFontFamily -> setLayerFontFamily(event)
             OpenFontBrowser -> updateState { it.copy(showFontBrowser = true) }
+            OpenFullScreenInput -> updateState { it.copy(showFullScreenInput = true) }
+            CloseFullScreenInput -> updateState { it.copy(showFullScreenInput = false) }
             CloseFontBrowser -> updateState { it.copy(showFontBrowser = false) }
             is SetLayerFontFamilyAndClose -> {
                 setLayerFontFamily(SetLayerFontFamily(event.layerId, event.family))

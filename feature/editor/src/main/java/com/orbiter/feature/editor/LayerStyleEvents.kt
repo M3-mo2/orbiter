@@ -34,3 +34,9 @@ data class SetLayerFontFamilyAndClose(
     val layerId: String,
     val family: String,
 ) : EditorEvent
+
+/** Opens the full-screen text field for the selected text layer. */
+data object OpenFullScreenInput : EditorEvent
+
+/** Closes it without changing the layer. */
+data object CloseFullScreenInput : EditorEvent

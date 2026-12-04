@@ -137,6 +137,8 @@ data class EditorUiState(
     val imageFit: ImageFit = ImageFit.FIT,
     /** The font browser is a full screen in the reference, not a sheet. */
     val showFontBrowser: Boolean = false,
+    /** The reference types a text layer on its own full screen. */
+    val showFullScreenInput: Boolean = false,
     val exportSheet: ExportSheetState? = null,
 ) {
     companion object {
