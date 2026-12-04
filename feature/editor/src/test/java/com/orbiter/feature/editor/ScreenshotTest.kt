@@ -3,7 +3,9 @@ package com.orbiter.feature.editor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.media3.common.util.UnstableApi
 import com.orbiter.core.model.BlendMode
@@ -383,6 +385,18 @@ class ScreenshotTest {
                 onBack = {},
                 onPickMedia = {},
                 snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
+
+    @Test
+    fun `the font browser, with its measured rail`() {
+        render("font-browser", 1600, 800) {
+            FontBrowser(
+                selectedFamily = "serif",
+                onPick = {},
+                onClose = {},
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
