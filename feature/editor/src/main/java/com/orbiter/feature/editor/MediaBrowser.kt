@@ -296,6 +296,7 @@ fun MediaBrowserTopBar(
     onMenu: () -> Unit = {},
     filterActive: Boolean = false,
     sort: MediaSort = MediaSort.NEWEST,
+    onRecord: (() -> Unit)? = null,
 ) {
     var sortMenuOpen by remember { mutableStateOf(false) }
 
@@ -331,6 +332,18 @@ fun MediaBrowserTopBar(
                 // the text matcher so each category label is a single semantics node.
                 .clearAndSetSemantics { contentDescription = title },
         )
+
+        if (onRecord != null) {
+            TopBarAction(
+                onClick = onRecord,
+                modifier = Modifier
+                    .testTag("mediaBrowser.record")
+                    .semantics { contentDescription = "Record" },
+                description = "Record",
+            ) {
+                RecordGlyph()
+            }
+        }
 
         Box {
             TopBarAction(
@@ -510,6 +523,12 @@ fun MediaBrowserScreen(
     modifier: Modifier = Modifier,
     initialCategory: MediaCategory = MediaCategory.FOLDERS,
     initialSort: MediaSort = MediaSort.NEWEST,
+    /**
+     * Records a clip. The reference uses its own CamcorderActivity; this app hands the job to the
+     * device's camera app, which is the only recorder that works on every Android version without
+     * a permission prompt and without a camera dependency this project does not carry.
+     */
+    onRecord: (() -> Unit)? = null,
 ) {
     var category by remember { mutableStateOf(initialCategory) }
     var sort by remember { mutableStateOf(initialSort) }
@@ -534,6 +553,7 @@ fun MediaBrowserScreen(
                 title = category.label,
                 onBack = onClose,
                 onClose = onClose,
+                onRecord = onRecord,
                 onSort = {
                     sort = it
                     filterApplied = it != MediaSort.NEWEST
@@ -1105,4 +1125,21 @@ private fun formatBrowserDuration(ms: Long): String {
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return String.format(Locale.US, "%d:%02d", minutes, seconds)
+}
+
+/** A filled circle inside a ring — the camera affordance, drawn rather than imported. */
+@Composable
+private fun RecordGlyph() {
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val radius = size.minDimension / 2f
+        drawCircle(
+            color = OrbiterPalette.OnSurface.copy(alpha = 0.55f),
+            radius = radius,
+            style = Stroke(width = 1.5.dp.toPx()),
+        )
+        drawCircle(
+            color = OrbiterPalette.Accent,
+            radius = radius * 0.58f,
+        )
+    }
 }

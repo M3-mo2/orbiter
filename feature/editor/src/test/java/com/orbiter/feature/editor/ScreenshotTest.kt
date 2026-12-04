@@ -211,6 +211,9 @@ class ScreenshotTest {
                     browserItem("5", "clip-four.mp4", MediaKind.VIDEO, 31_000L),
                 ),
                 onClose = {},
+                // A recorder is supplied so the render shows the Record action, which is what the
+                // browser looks like on a device that has a camera app.
+                onRecord = {},
                 onAdd = {},
             )
         }

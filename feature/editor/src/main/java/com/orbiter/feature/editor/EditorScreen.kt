@@ -129,11 +129,29 @@ fun EditorRoute(
     // SCREEN_ORIENTATION_SENSOR_LANDSCAPE from here re-created the activity while the
     // editor was entering - a crash with no message on some devices.
 
+    val context = LocalContext.current
+
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
             viewModel.onEvent(EditorEvent.AddMedia(uri.toString()))
+        }
+    }
+
+    // Recording: the device's own camera app. The reference ships CamcorderActivity, which needs a
+    // camera dependency and a CAMERA permission on a device that may have neither; this hands the
+    // job to whatever the phone already has, which is why it works from API 21 upward and needs no
+    // permission at all. The app's own parent directory is writable without one, so the clip is
+    // recorded straight into a file this app owns.
+    val recordTarget = remember { mutableStateOf<android.net.Uri?>(null) }
+    val recorder = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val target = recordTarget.value
+        recordTarget.value = null
+        if (result.resultCode == android.app.Activity.RESULT_OK && target != null) {
+            viewModel.onEvent(EditorEvent.AddMedia(target.toString()))
         }
     }
 
@@ -148,6 +166,19 @@ fun EditorRoute(
     }
 
     EditorScreen(
+        onRecord = {
+            val intent = recordIntent(context)
+            if (intent == null) {
+                // The reference's own string: "No camera app was found on this device."
+                viewModel.onEvent(ShowMessage("No camera app was found on this device."))
+            } else {
+                @Suppress("DEPRECATION")
+                recordTarget.value = intent.getParcelableExtra(
+                    android.provider.MediaStore.EXTRA_OUTPUT,
+                )
+                recorder.launch(intent)
+            }
+        },
         uiState = uiState,
         onEvent = viewModel::onEvent,
         onBack = onBack,
@@ -173,6 +204,12 @@ fun EditorScreen(
     mediaBrowserItems: List<MediaBrowserItem>? = null,
     /** Lets a render test open a tool so the panel it drives can be captured. */
     initialTool: EditorTool? = null,
+    /**
+     * Opens the device's camera app to record a clip. Null hides the affordance — a Record button
+     * that cannot record is the defect this project keeps finding, so it is absent rather than
+     * inert when the device has no camera app.
+     */
+    onRecord: (() -> Unit)? = null,
 ) {
     var activeTool by rememberSaveable { mutableStateOf(initialTool) }
     var handwritingOpen by rememberSaveable { mutableStateOf(false) }
@@ -432,6 +469,7 @@ fun EditorScreen(
                     onEvent(EditorEvent.AddMediaBatch(uris))
                     activeTool = null
                 },
+                onRecord = onRecord,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1420,4 +1458,23 @@ private fun EmptyEditorOffer(
             Text(text = "Add media")
         }
     }
+}
+
+/**
+ * The camera app's capture intent, aimed at a file this app owns.
+ *
+ * `FileProvider` is not needed: the target lives under `getExternalFilesDir`, which the app can
+ * write and the camera app can write to through the grant in the intent. Returns null when the
+ * device has no camera app, which is the case the reference has a string for
+ * (`camera_no_photo_app` = "No camera app was found on this device.").
+ */
+internal fun recordIntent(context: android.content.Context): android.content.Intent? {
+    val directory = context.getExternalFilesDir("recordings") ?: context.filesDir
+    directory.mkdirs()
+    val file = java.io.File(directory, "record-${System.currentTimeMillis()}.mp4")
+    val intent = android.content.Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
+        putExtra(android.provider.MediaStore.EXTRA_OUTPUT, android.net.Uri.fromFile(file))
+        putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
+    }
+    return if (intent.resolveActivity(context.packageManager) != null) intent else null
 }

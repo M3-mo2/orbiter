@@ -227,6 +227,7 @@ class EditorViewModel @Inject constructor(
             EditorEvent.EndScrub -> endScrub()
             EditorEvent.SplitAtPlayhead -> splitAtPlayhead()
             EditorEvent.SnackbarShown -> updateState { it.copy(snackbarMessage = null) }
+            is ShowMessage -> updateState { it.copy(snackbarMessage = event.text) }
             is EditorEvent.Seek -> seek(event.ms, event.snapWindowMs)
             is EditorEvent.PlaybackTick -> playbackTick(event.positionMs)
             is EditorEvent.PlaybackStateChanged -> updateState {

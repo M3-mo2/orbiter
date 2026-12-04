@@ -40,3 +40,6 @@ data object OpenFullScreenInput : EditorEvent
 
 /** Closes it without changing the layer. */
 data object CloseFullScreenInput : EditorEvent
+
+/** Shows a one-line message in the editor's snackbar. */
+data class ShowMessage(val text: String) : EditorEvent
