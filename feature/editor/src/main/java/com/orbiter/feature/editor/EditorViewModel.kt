@@ -521,7 +521,7 @@ class EditorViewModel @Inject constructor(
             val atMs = _uiState.value.playheadMs
             val sourceDurationMs = withContext(Dispatchers.IO) {
                 durationReader.readDurationMs(uri)
-            } ?: AddClip.DEFAULT_CLIP_DURATION_MS
+            }
             pushUndo()
             val clip = addClip(id, uri, atMs, sourceDurationMs) ?: return@launch
             val generation = ++scrollGeneration
@@ -552,7 +552,7 @@ class EditorViewModel @Inject constructor(
             uris.forEach { uri ->
                 val sourceDurationMs = withContext(Dispatchers.IO) {
                     durationReader.readDurationMs(uri)
-                } ?: AddClip.DEFAULT_CLIP_DURATION_MS
+                }
                 val clip = addClip(id, uri, cursorMs, sourceDurationMs) ?: return@forEach
                 cursorMs = clip.startMs + clip.timelineDurationMs
                 if (firstClipId == null) firstClipId = clip.id
