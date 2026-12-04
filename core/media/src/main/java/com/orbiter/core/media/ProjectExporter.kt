@@ -41,6 +41,7 @@ import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
+import com.orbiter.core.model.TransitionType
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -94,6 +95,8 @@ internal data class ExportCompositionPlan(
     val overlayLayerIds: List<String> = emptyList(),
     /** The image sequences composited above the video lanes. */
     val overlaySequences: List<EditedMediaItemSequence> = emptyList(),
+    /** The presentation-time windows the compositor ramps, in input order. */
+    val transitionWindows: List<TransitionWindow> = emptyList(),
     /** Layers that were not drawn; [ExportState.Done] carries these too. */
     val droppedLayers: List<String> = emptyList(),
 ) {
@@ -141,10 +144,11 @@ internal fun buildExportComposition(
 /**
  * Builds the Transformer composition.
  *
- * Media3 1.5.1 has no `androidx.media3.transformer.*Transition*` type and its
- * [AlphaScale] takes a fixed float, not a function of presentation time. A lane therefore
- * stays one butt-joined sequence and a crossfade cannot be written. The transition model
- * is kept to its duration so the timeline does not imply an effect the file lacks.
+ * A lane with no transition stays one butt-joined sequence, which is simpler and is what
+ * most projects need. A lane that crosses a transition is split into one sequence per
+ * clip; the incoming sequence starts early by the transition duration, so the two clips
+ * exist at the same presentation time and a time-varying [VideoCompositorSettings] can
+ * ramp the incoming clip's alpha (or position) while the outgoing clip is still visible.
  */
 internal fun buildExportComposition(
     clips: List<Clip>,
@@ -155,13 +159,62 @@ internal fun buildExportComposition(
     val lanes = clips.videoLanes()
     val audioTracks = clips.audioTrackGroups()
     val sequences = mutableListOf<EditedMediaItemSequence>()
+    val transitionWindows = mutableListOf<TransitionWindow>()
+    var videoInputId = 0
 
     // Compositor inputs are video sequences in order: video lanes first, then overlays.
     // Audio sequences carry no video and stay at the end so the indices still line up.
-    lanes.forEach { lane -> sequences += laneSequence(lane) }
+    lanes.forEach { lane ->
+        if (!lane.hasTransition()) {
+            sequences += laneSequence(lane)
+            videoInputId += 1
+            return@forEach
+        }
+
+        var shiftMs = 0L
+        val shiftedStarts = LongArray(lane.size)
+        val boundaryDurations = LongArray(lane.size)
+        val boundaryTypes = arrayOfNulls<TransitionType>(lane.size)
+        lane.forEachIndexed { index, clip ->
+            if (index > 0) {
+                val transition = transitionAt(lane[index - 1], clip)
+                if (transition.durationMs > 0L) {
+                    boundaryDurations[index] = transition.durationMs
+                    boundaryTypes[index] = transition.type
+                    shiftMs += transition.durationMs
+                }
+            }
+            shiftedStarts[index] = (clip.startMs - shiftMs).coerceAtLeast(0L)
+        }
+
+        val inputIds = IntArray(lane.size)
+        lane.forEachIndexed { index, clip ->
+            val startUs = shiftedStarts[index] * 1_000L
+            val builder = EditedMediaItemSequence.Builder()
+            if (startUs > 0L) builder.addGap(startUs)
+            builder.addItem(editedItemFor(clip))
+            sequences += builder.build()
+            inputIds[index] = videoInputId
+            videoInputId += 1
+        }
+
+        for (index in 1 until lane.size) {
+            val durationMs = boundaryDurations[index]
+            if (durationMs <= 0L) continue
+            val startUs = shiftedStarts[index] * 1_000L
+            transitionWindows += TransitionWindow(
+                outgoingInputId = inputIds[index - 1],
+                incomingInputId = inputIds[index],
+                type = boundaryTypes[index] ?: TransitionType.CROSSFADE,
+                startUs = startUs,
+                endUs = startUs + durationMs * 1_000L,
+            )
+        }
+    }
 
     val overlaySequences = mutableListOf<EditedMediaItemSequence>()
     val overlayLayerIds = mutableListOf<String>()
+    val overlayInputIds = mutableSetOf<Int>()
     val droppedLayers = mutableListOf<String>()
     val orderedLayers = layers
         .filter { it.endMs > it.startMs }
@@ -175,6 +228,8 @@ internal fun buildExportComposition(
         } else {
             overlaySequences += overlaySequence(layer, rendered)
             overlayLayerIds += layer.id
+            overlayInputIds += videoInputId
+            videoInputId += 1
         }
     }
     sequences += overlaySequences
@@ -193,9 +248,14 @@ internal fun buildExportComposition(
         Composition.Builder(sequences)
     }
     builder.setEffects(effects)
-    if (overlaySequences.isNotEmpty()) {
-        // Overlay PNGs are normalised to the frame so their own canvas position is kept.
-        builder.setVideoCompositorSettings(FillFrameCompositorSettings())
+    when {
+        transitionWindows.isNotEmpty() -> builder.setVideoCompositorSettings(
+            TransitionCompositorSettings(transitionWindows, overlayInputIds),
+        )
+        overlaySequences.isNotEmpty() -> {
+            // Overlay PNGs are normalised to the frame so their own canvas position is kept.
+            builder.setVideoCompositorSettings(FillFrameCompositorSettings())
+        }
     }
     val composition = builder.build()
     return ExportCompositionPlan(
@@ -206,8 +266,40 @@ internal fun buildExportComposition(
         videoLanes = lanes,
         overlayLayerIds = overlayLayerIds,
         overlaySequences = overlaySequences,
+        transitionWindows = transitionWindows,
         droppedLayers = droppedLayers,
     )
+}
+
+private fun List<Clip>.hasTransition(): Boolean =
+    indices.drop(1).any { index -> transitionAt(this[index - 1], this[index]).durationMs > 0L }
+
+private data class ActiveTransition(
+    val durationMs: Long,
+    val type: TransitionType,
+)
+
+/**
+ * A transition needs two clips that touch. The requested length is capped by both clips
+ * so the incoming sequence never starts before its own content and the outgoing one never
+ * blends past its end.
+ */
+private fun transitionAt(first: Clip, second: Clip): ActiveTransition {
+    val touches = first.startMs + first.timelineDurationMs == second.startMs
+    if (!touches) return ActiveTransition(0L, TransitionType.CROSSFADE)
+    val requested = transitionDurationBetween(first, second)
+    val durationMs = minOf(
+        requested,
+        first.timelineDurationMs,
+        second.timelineDurationMs,
+    ).coerceAtLeast(0L)
+    if (durationMs <= 0L) return ActiveTransition(0L, TransitionType.CROSSFADE)
+    val type = when {
+        first.transitionDurationMs > 0L -> first.transition ?: TransitionType.CROSSFADE
+        second.transitionDurationMs > 0L -> second.transition ?: TransitionType.CROSSFADE
+        else -> TransitionType.CROSSFADE
+    }
+    return ActiveTransition(durationMs, type)
 }
 
 /**

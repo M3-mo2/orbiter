@@ -20,9 +20,8 @@ data class TransitionOption(
     val type: TransitionType,
     val label: String,
     /**
-     * True means "falls back to Crossfade", not "is a crossfade". That is why the three
-     * slide/zoom families carried true while Crossfade and Fade to Black carried false;
-     * the name was inverted even though the values were not.
+     * True means "falls back to Crossfade", not "is a crossfade". The exporter's
+     * time-varying compositor draws every family below, so no row needs the fallback note.
      */
     val usesCrossfade: Boolean,
 )
@@ -50,11 +49,17 @@ object EffectsSheetModel {
     val blends: List<BlendMode> = emptyList()
 
     /**
-     * Nothing here: Media3 1.5.1 cannot composite a crossfade in the preview playlist or
-     * in the exporter, so offering a type would be the label-without-an-effect failure
-     * this sheet is supposed to avoid. The duration control is the real transition row.
+     * Every row here is drawn by the exporter's time-varying compositor. A type that was
+     * only a label would have no business in this list, which is why the list was empty
+     * when the compositor did not exist.
      */
-    val transitions: List<TransitionOption> = emptyList()
+    val transitions: List<TransitionOption> = listOf(
+        TransitionOption(TransitionType.CROSSFADE, "Crossfade", usesCrossfade = false),
+        TransitionOption(TransitionType.FADE_TO_BLACK, "Fade to Black", usesCrossfade = false),
+        TransitionOption(TransitionType.SLIDE_LEFT, "Slide Left", usesCrossfade = false),
+        TransitionOption(TransitionType.SLIDE_RIGHT, "Slide Right", usesCrossfade = false),
+        TransitionOption(TransitionType.ZOOM_IN, "Zoom In", usesCrossfade = false),
+    )
 }
 
 fun EffectType.displayName(): String = when (this) {
@@ -109,4 +114,8 @@ fun BlendMode.displayName(): String = when (this) {
 
 fun TransitionType.displayName(): String = when (this) {
     TransitionType.CROSSFADE -> "Crossfade"
+    TransitionType.FADE_TO_BLACK -> "Fade to Black"
+    TransitionType.SLIDE_LEFT -> "Slide Left"
+    TransitionType.SLIDE_RIGHT -> "Slide Right"
+    TransitionType.ZOOM_IN -> "Zoom In"
 }
