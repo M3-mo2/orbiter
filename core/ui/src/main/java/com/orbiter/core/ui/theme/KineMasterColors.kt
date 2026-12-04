@@ -31,6 +31,7 @@ object KineMasterColors {
     val timeline_track_even_bg = Color(0xFF252730)
     val timeline_track_odd_bg = Color(0xFF1E212A)
     val duration_spinner_bg = Color(0xFF1D1C26)
+    val toolbar_background_color = Color(0xBF000000)
 
     // Text
     val km_white = Color(0xFFFFFFFF)

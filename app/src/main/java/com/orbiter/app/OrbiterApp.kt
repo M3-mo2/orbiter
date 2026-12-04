@@ -23,6 +23,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.orbiter.core.ui.theme.KineMasterColors
 import com.orbiter.feature.editor.EditorRoute
+import com.orbiter.feature.editor.PreviewPlayRoute
 import com.orbiter.feature.home.CreateProjectRoute
 import com.orbiter.feature.home.HomeRoute
 import com.orbiter.feature.home.HomeTab
@@ -45,6 +46,7 @@ private object Routes {
     const val CREATE = "create"
     const val ME = "me"
     const val EDITOR = "editor/{projectId}?autoOpen={autoOpen}"
+    const val PREVIEW_PLAY = "previewPlay/{projectId}"
 }
 
 private fun routeFor(tab: HomeTab): String = when (tab) {
@@ -128,6 +130,16 @@ fun OrbiterApp() {
                 EmptyTabScreen(
                     title = "Me",
                     message = "Your account and app settings will live here.",
+                )
+            }
+
+            composable(
+                route = Routes.PREVIEW_PLAY,
+                arguments = listOf(navArgument("projectId") { type = NavType.StringType }),
+            ) { entry ->
+                PreviewPlayRoute(
+                    projectId = entry.arguments?.getString("projectId").orEmpty(),
+                    onBack = { navController.popBackStack() },
                 )
             }
 

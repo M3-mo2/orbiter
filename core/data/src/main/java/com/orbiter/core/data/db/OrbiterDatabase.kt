@@ -23,7 +23,7 @@ import com.orbiter.core.data.db.entity.ProjectEntity
         AudioSettingsEntity::class,
         EffectEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class OrbiterDatabase : RoomDatabase() {
@@ -134,6 +134,15 @@ abstract class OrbiterDatabase : RoomDatabase() {
                     "ALTER TABLE projects ADD COLUMN imageFit " +
                         "TEXT NOT NULL DEFAULT 'FIT'",
                 )
+            }
+        }
+
+        @JvmField
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Null means "the platform default face", which is what every existing text
+                // layer already draws with, so the column needs no backfill.
+                db.execSQL("ALTER TABLE layers ADD COLUMN fontFamily TEXT")
             }
         }
 

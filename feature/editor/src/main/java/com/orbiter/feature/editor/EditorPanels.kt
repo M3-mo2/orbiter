@@ -1,6 +1,9 @@
 package com.orbiter.feature.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -160,7 +164,11 @@ private fun LayerOptionsColumns(
     block: TimelineBlock,
     onEvent: (EditorEvent) -> Unit,
 ) {
-    PanelColumn(modifier = Modifier.testTag("editor.layer.options")) {
+    PanelColumn(
+        modifier = Modifier
+            .testTag("editor.layer.options")
+            .verticalScroll(rememberScrollState()),
+    ) {
         Text(
             text = "Layer",
             color = OrbiterPalette.OnSurface,
@@ -237,11 +245,38 @@ private fun LayerOptionsColumns(
                         color = Color(block.layerColorArgb),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
+                        // The chosen family is visible while editing, not only after a render:
+                        // a picker whose effect cannot be seen is a picker nobody trusts.
+                        fontFamily = FontFamily(OrbiterFonts.typefaceFor(block.layerFontFamily)),
                     ),
                     cursorBrush = SolidColor(OrbiterPalette.Accent),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("editor.layer.options.text"),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onEvent(OpenFontBrowser) }
+                    .padding(vertical = 10.dp)
+                    .testTag("editor.layer.options.fontRow"),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Font",
+                    color = OrbiterPalette.Muted,
+                    fontSize = 9.sp,
+                )
+                Text(
+                    // The family's own label, so the row says what the layer currently draws in.
+                    text = block.layerFontFamily.ifBlank { "Default" }
+                        .let { name -> OrbiterFonts.available().firstOrNull { it.family == name }?.label ?: name },
+                    fontFamily = FontFamily(OrbiterFonts.typefaceFor(block.layerFontFamily)),
+                    color = OrbiterPalette.OnSurface,
+                    fontSize = 13.sp,
+                    modifier = Modifier.testTag("editor.layer.options.fontValue"),
                 )
             }
             TextButton(

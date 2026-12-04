@@ -249,6 +249,13 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.SetLayerText -> setLayerText(event)
             is EditorEvent.SetLayerColor -> setLayerColor(event)
             is SetLayerFontSize -> setLayerFontSize(event)
+            is SetLayerFontFamily -> setLayerFontFamily(event)
+            OpenFontBrowser -> updateState { it.copy(showFontBrowser = true) }
+            CloseFontBrowser -> updateState { it.copy(showFontBrowser = false) }
+            is SetLayerFontFamilyAndClose -> {
+                setLayerFontFamily(SetLayerFontFamily(event.layerId, event.family))
+                updateState { it.copy(showFontBrowser = false) }
+            }
             is ApplyTextStyleToAll -> applyTextStyleToAll(event.sourceLayerId)
             is EditorEvent.SetLayerDuration -> setLayerDuration(event)
             is EditorEvent.DeleteLayer -> deleteLayer(event.layerId)
@@ -659,6 +666,13 @@ class EditorViewModel @Inject constructor(
     private fun setLayerFontSize(event: SetLayerFontSize) {
         updateLayer(event.layerId) {
             it.copy(fontSizeSp = event.fontSizeSp.coerceAtLeast(MIN_FONT_SIZE_SP))
+        }
+    }
+
+    private fun setLayerFontFamily(event: SetLayerFontFamily) {
+        updateLayer(event.layerId) {
+            // Empty is the default face, which the model holds as null.
+            it.copy(fontFamily = event.family.ifBlank { null })
         }
     }
 
