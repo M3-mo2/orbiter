@@ -107,6 +107,25 @@ the transformer jar and takes several sequences.
 signatures is what produced both errors, and a test is the only thing that cannot be talked out of
 an answer.
 
+## Final sweep: what is still BOTH-ZERO, and why each one is allowed
+
+The sweep is the one in `dead-feature-audit`. Every remaining field that appears in neither
+`ProjectExporter` nor `TimelinePlaylistFactory`:
+
+| field | why it is allowed |
+|---|---|
+| `Clip.blend` | the picker no longer offers a blend mode. media3 1.5.1's compositor gives one frame per input, so a blend has nothing to read from. The enum and the GLSL stay for a version that can. |
+| `Clip.transitionSpec` | a derived getter over `transition` and `transitionDurationMs`, both of which the exporter reads. A getter is not a field. |
+| `Project.defaultPhotoDurationMs`, `defaultTransitionMs` | read by `AddClip`, which is where a clip is created. They reach the file indirectly, through the clip they produce. |
+| `Project.defaultLayerDurationMs` | read by `AddLayer`, same reasoning. |
+| `Layer.clipId` | **a field nobody fills.** `AddLayer` sets it to null and no code ever assigns it. It is not a user-facing promise, which is why it is not a defect of the same class — nothing on screen claims a layer belongs to a clip. Removing it needs a table rebuild for the foreign key, so it stays and is recorded here rather than silently removed or silently forgotten. If layers ever attach to clips, this is the column; until then it is a schema capability, not a feature. |
+
+## The line the audit draws
+
+A control, a menu row or a picker is a **promise**: the user presses it and something happens. A
+field nothing fills is untidy. The twelve findings were all promises broken. `Layer.clipId` is
+untidy, and it is listed above with its reason, because an audit that cannot say where it stops is
+not an audit.
 ## What the reference does not have
 
 - **No text editor screen.** Every layout was searched; only the options panel and the timeline
