@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.RectF
@@ -519,6 +520,7 @@ private class AndroidLayerRenderer(
             color = layer.colorArgb
             textAlign = Paint.Align.CENTER
             textSize = layer.fontSizeSp * height / 360f
+            typeface = layerTextTypeface(layer.fontFamily)
         }
         val lines = text.split('\n')
         val lineHeight = (paint.descent() - paint.ascent()) * 1.15f
@@ -684,6 +686,22 @@ internal fun presentationFor(
     }
     return Presentation.createForAspectRatio(aspectRatio.value, layout)
 }
+
+/**
+ * The face a text layer is drawn in.
+ *
+ * An unknown family resolves to whatever the platform falls back to — never to an exception —
+ * so a layer can never be lost from the file because of a name the device does not have. The
+ * picker decides what to *offer* by comparing against the default face; the exporter only has
+ * to draw the same thing the editor drew. Exposed for a test because the alternative is
+ * asserting on a bitmap.
+ */
+internal fun layerTextTypeface(family: String?): Typeface =
+    if (family.isNullOrBlank()) {
+        Typeface.DEFAULT
+    } else {
+        Typeface.create(family, Typeface.NORMAL)
+    }
 
 /**
  * Names the temporary export files. The counter is process-wide and monotonic, so two
