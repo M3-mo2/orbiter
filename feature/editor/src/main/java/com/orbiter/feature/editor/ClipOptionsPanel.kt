@@ -366,16 +366,6 @@ private fun SpeedControl(
                 .width(34.dp)
                 .testTag("editor.speed.value"),
         )
-        Text(
-            text = "Reverse",
-            color = OrbiterPalette.Muted,
-            fontSize = 9.sp,
-        )
-        Switch(
-            checked = block.isReversed,
-            onCheckedChange = { onEvent(EditorEvent.SetClipReversed(block.id, it)) },
-            modifier = Modifier.testTag("editor.speed.reverse"),
-        )
     }
 }
 

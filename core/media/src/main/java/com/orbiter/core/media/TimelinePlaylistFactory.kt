@@ -4,11 +4,14 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
+import com.orbiter.core.model.ImageFit
 import java.io.File
 
 /**
@@ -97,12 +100,17 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
     fun previewPlayer(
         context: Context,
         gainProcessor: GainAudioProcessor = GainAudioProcessor(),
+        aspectRatio: AspectRatio? = null,
+        imageFit: ImageFit = ImageFit.FIT,
     ): ExoPlayer {
         val player = ExoPlayer.Builder(context)
             .setRenderersFactory(GainRenderersFactory(context, gainProcessor))
             .setHandleAudioBecomingNoisy(false)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ false)
             .build()
+        if (aspectRatio != null) {
+            player.setVideoEffects(previewVideoEffects(aspectRatio, imageFit))
+        }
         // ExoPlayer has no per-item playback rate. The factory installs the rate for the
         // clip that is current, so the preview occupies the same timeline length as the
         // clip's model duration and the exported file.
@@ -149,3 +157,13 @@ class TimelinePlaylistFactory(private val applicationContext: Context? = null) {
     private companion object {
     }
 }
+
+/**
+ * The presentation effect the preview player uses for a project. It is the same
+ * [presentationFor] the exporter puts on the composition, so the phone and the file cannot
+ * disagree about whether the project letterboxes or crops.
+ */
+internal fun previewVideoEffects(
+    aspectRatio: AspectRatio,
+    imageFit: ImageFit,
+): List<Effect> = listOf(presentationFor(aspectRatio, imageFit))

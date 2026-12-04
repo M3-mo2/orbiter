@@ -193,7 +193,12 @@ fun EditorScreen(
     }
     val gainProcessor = remember { GainAudioProcessor() }
     val player = remember {
-        TimelinePlaylistFactory().previewPlayer(context, gainProcessor)
+        TimelinePlaylistFactory().previewPlayer(
+            context = context,
+            gainProcessor = gainProcessor,
+            aspectRatio = uiState.aspectRatio,
+            imageFit = uiState.imageFit,
+        )
     }
 
     DisposableEffect(player) {

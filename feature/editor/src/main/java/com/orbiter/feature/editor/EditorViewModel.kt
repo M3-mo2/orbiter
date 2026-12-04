@@ -20,6 +20,7 @@ import com.orbiter.core.model.Clip
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.Project
+import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.ProjectGraph
 import com.orbiter.core.model.TransitionDurationResult
 import com.orbiter.core.model.TransitionSpec
@@ -63,6 +64,7 @@ class EditorViewModel @Inject constructor(
     private var currentClips: List<Clip> = emptyList()
     private var currentLayers: List<Layer> = emptyList()
     private var currentAspectRatio: AspectRatio = AspectRatio.RATIO_16_9
+    private var currentImageFit: ImageFit = ImageFit.FIT
     private var exportJob: Job? = null
     private val clipOptionOverrides = mutableMapOf<String, ClipOptionOverride>()
 
@@ -137,6 +139,7 @@ class EditorViewModel @Inject constructor(
         currentClips = graph.clips
         currentLayers = graph.layers
         currentAspectRatio = graph.project.aspectRatio
+        currentImageFit = graph.project.imageFit
         clipOptionOverrides.keys.retainAll(graph.clips.mapTo(mutableSetOf()) { it.id })
         val tracks = graph.clips.toTimelineTracks(graph.layers)
             .map { track ->
@@ -160,6 +163,7 @@ class EditorViewModel @Inject constructor(
                 playheadMs = current.playheadMs.coerceIn(0L, total),
                 selectedClipId = selection,
                 aspectRatio = graph.project.aspectRatio,
+            imageFit = graph.project.imageFit,
             )
         }
         updateHistoryFlags()
@@ -270,7 +274,6 @@ class EditorViewModel @Inject constructor(
             is EditorEvent.FlipClip -> flipClip(event)
             is EditorEvent.SetClipColor -> setClipColor(event)
             is EditorEvent.SetClipTint -> setClipTint(event)
-            is EditorEvent.SetClipReversed -> setClipReversed(event)
             is EditorEvent.Zoom -> updateState {
                 it.copy(
                     pixelsPerSecond = event.pixelsPerSecond.coerceIn(
@@ -338,7 +341,7 @@ class EditorViewModel @Inject constructor(
         }
         updateState { it.copy(exportSheet = ExportSheetState.Running(0f)) }
         exportJob = viewModelScope.launch {
-            exporter.export(clips, currentLayers, currentAspectRatio) { exportState ->
+            exporter.export(clips, currentLayers, currentAspectRatio, currentImageFit) { exportState ->
                 when (exportState) {
                     is ExportState.Progress -> updateExportRunning(exportState.fraction)
                     is ExportState.Done -> updateState { current ->
@@ -1387,10 +1390,6 @@ class EditorViewModel @Inject constructor(
         updateBlock(event.clipId) { it.copy(colorTint = event.tint) }
     }
 
-    private fun setClipReversed(event: EditorEvent.SetClipReversed) {
-        updateBlock(event.clipId) { it.copy(isReversed = event.isReversed) }
-    }
-
     private fun updateBlock(
         clipId: String,
         transform: (TimelineBlock) -> TimelineBlock,
@@ -1436,7 +1435,6 @@ class EditorViewModel @Inject constructor(
                 contrast = override.contrast,
                 saturation = override.saturation,
                 colorTint = override.colorTint,
-                isReversed = override.isReversed,
             )
         }
 
@@ -1448,7 +1446,6 @@ class EditorViewModel @Inject constructor(
         contrast = block.contrast,
         saturation = block.saturation,
         colorTint = block.colorTint,
-        isReversed = block.isReversed,
     )
 
     private fun deleteSelectedClip() {
@@ -1597,7 +1594,6 @@ class EditorViewModel @Inject constructor(
         val contrast: Int = 0,
         val saturation: Int = 0,
         val colorTint: String? = null,
-        val isReversed: Boolean = false,
     )
 
 

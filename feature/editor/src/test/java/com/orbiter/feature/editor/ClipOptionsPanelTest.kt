@@ -93,6 +93,14 @@ class ClipOptionsPanelTest {
     }
 
     @Test
+    fun `Reverse is not offered because the player cannot run a clip backwards`() {
+        render(events = mutableListOf())
+
+        composeRule.onNodeWithTag("editor.speed.reverse").assertDoesNotExist()
+        composeRule.onNodeWithText("Reverse").assertDoesNotExist()
+    }
+
+    @Test
     fun `the Crop chips dispatch the chosen ratio`() {
         val events = mutableListOf<EditorEvent>()
         render(events)

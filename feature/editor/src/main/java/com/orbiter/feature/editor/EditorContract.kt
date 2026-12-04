@@ -4,6 +4,7 @@ package com.orbiter.feature.editor
 
 import androidx.media3.common.MediaItem
 import com.orbiter.core.model.AspectRatio
+import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
@@ -63,7 +64,6 @@ data class TimelineBlock(
     val contrast: Int = 0,
     val saturation: Int = 0,
     val colorTint: String? = null,
-    val isReversed: Boolean = false,
 ) {
     val transitionSpec: TransitionSpec?
         get() = if (transitionDurationMs <= 0L) {
@@ -131,6 +131,8 @@ data class EditorUiState(
     /** Increments each time a frame capture is requested; the screen flashes the shutter. */
     val captureRequest: Int = 0,
     val aspectRatio: AspectRatio = AspectRatio.RATIO_16_9,
+    /** How the project fills its frame; the preview and the file both read it. */
+    val imageFit: ImageFit = ImageFit.FIT,
     val exportSheet: ExportSheetState? = null,
 ) {
     companion object {
@@ -305,7 +307,6 @@ sealed interface EditorEvent {
         val saturation: Int,
     ) : EditorEvent
     data class SetClipTint(val clipId: String, val tint: String?) : EditorEvent
-    data class SetClipReversed(val clipId: String, val isReversed: Boolean) : EditorEvent
 
     data class Zoom(val pixelsPerSecond: Float) : EditorEvent
     data class ToolPressed(val tool: EditorTool) : EditorEvent

@@ -39,6 +39,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
+import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.Layer
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.TransitionType
@@ -87,6 +88,7 @@ internal fun interface LayerImageRenderer {
 internal data class ExportCompositionPlan(
     val composition: Composition,
     val aspectRatio: AspectRatio,
+    val imageFit: ImageFit,
     val presentation: Presentation,
     val videoEffects: List<Effect>,
     /** The video clips grouped into composited lanes, in lane order. */
@@ -134,10 +136,12 @@ internal fun List<Clip>.videoLanes(): List<List<Clip>> {
 internal fun buildExportComposition(
     clips: List<Clip>,
     aspectRatio: AspectRatio,
+    imageFit: ImageFit = ImageFit.FIT,
 ): ExportCompositionPlan = buildExportComposition(
     clips = clips,
     layers = emptyList(),
     aspectRatio = aspectRatio,
+    imageFit = imageFit,
     layerRenderer = null,
 )
 
@@ -154,6 +158,7 @@ internal fun buildExportComposition(
     clips: List<Clip>,
     layers: List<Layer>,
     aspectRatio: AspectRatio,
+    imageFit: ImageFit = ImageFit.FIT,
     layerRenderer: LayerImageRenderer? = null,
 ): ExportCompositionPlan {
     val lanes = clips.videoLanes()
@@ -239,7 +244,7 @@ internal fun buildExportComposition(
     // make Done lie about the file.
     layers.filter { it.endMs <= it.startMs }.forEach { droppedLayers += layerLabel(it) }
 
-    val presentation = presentationFor(aspectRatio)
+    val presentation = presentationFor(aspectRatio, imageFit)
     val videoEffects = listOf<Effect>(presentation)
     val effects = Effects(emptyList(), videoEffects)
     val builder = if (sequences.isEmpty()) {
@@ -261,6 +266,7 @@ internal fun buildExportComposition(
     return ExportCompositionPlan(
         composition = composition,
         aspectRatio = aspectRatio,
+        imageFit = imageFit,
         presentation = presentation,
         videoEffects = videoEffects,
         videoLanes = lanes,
@@ -661,8 +667,23 @@ private class AndroidLayerRenderer(
 private const val MIME_PNG = "image/png"
 private const val LAYER_FRAME_RATE = 30
 
-internal fun presentationFor(aspectRatio: AspectRatio): Presentation =
-    Presentation.createForAspectRatio(aspectRatio.value, Presentation.LAYOUT_SCALE_TO_FIT)
+/**
+ * media3-effect 1.5.1 exposes three presentation layouts:
+ * [Presentation.LAYOUT_SCALE_TO_FIT], [Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP] and
+ * [Presentation.LAYOUT_STRETCH_TO_FIT]. The project's photo display mode chooses between
+ * letterboxing and filling the frame; [ImageFit.RANDOM] has no media3 layout of its own, so
+ * it falls back to the same letterboxed presentation as [ImageFit.FIT].
+ */
+internal fun presentationFor(
+    aspectRatio: AspectRatio,
+    imageFit: ImageFit = ImageFit.FIT,
+): Presentation {
+    val layout = when (imageFit) {
+        ImageFit.FILL -> Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+        ImageFit.FIT, ImageFit.RANDOM -> Presentation.LAYOUT_SCALE_TO_FIT
+    }
+    return Presentation.createForAspectRatio(aspectRatio.value, layout)
+}
 
 /**
  * Names the temporary export files. The counter is process-wide and monotonic, so two
@@ -783,6 +804,7 @@ class ProjectExporter internal constructor(
         clips: List<Clip>,
         layers: List<Layer>,
         aspectRatio: AspectRatio,
+        imageFit: ImageFit = ImageFit.FIT,
         onState: (ExportState) -> Unit,
     ): Result<String> {
         if (clips.isEmpty()) {
@@ -814,6 +836,7 @@ class ProjectExporter internal constructor(
                 clips = clips,
                 layers = layers,
                 aspectRatio = aspectRatio,
+                imageFit = imageFit,
                 layerRenderer = AndroidLayerRenderer(context, overlayDirectory, aspectRatio),
             )
             engine = engineFactory.create(
