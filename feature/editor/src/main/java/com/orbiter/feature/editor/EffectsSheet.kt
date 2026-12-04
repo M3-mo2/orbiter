@@ -250,7 +250,7 @@ private fun TransitionTab(
         fontSize = 11.sp,
     )
     Text(
-        text = "Duration is stored; Media3 1.5.1 cannot render the blend yet.",
+        text = "The transition is rendered in the exported file.",
         color = OrbiterPalette.AccentMuted,
         fontSize = 11.sp,
     )

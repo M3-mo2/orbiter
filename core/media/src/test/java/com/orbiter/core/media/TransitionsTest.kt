@@ -2,6 +2,7 @@
 
 package com.orbiter.core.media
 
+import androidx.media3.common.util.Size
 import androidx.media3.effect.AlphaScale
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
@@ -55,9 +56,9 @@ class TransitionsTest {
     }
 
     @Test
-    fun `the exporter keeps the lane sequence butt-joined instead of faking a crossfade`() {
-        val first = clip("a", startMs = 0L, durationMs = 4_000L, transitionDurationMs = 500L)
-        val second = clip("b", startMs = 4_000L, durationMs = 4_000L)
+    fun `a 500 ms crossfade produces two sequences and ramps the incoming alpha`() {
+        val first = clip("a", startMs = 0L, durationMs = 500L, transitionDurationMs = 500L)
+        val second = clip("b", startMs = 500L, durationMs = 500L)
 
         val plan = buildExportComposition(
             clips = listOf(first, second),
@@ -65,13 +66,51 @@ class TransitionsTest {
             aspectRatio = AspectRatio.RATIO_16_9,
         )
 
-        assertEquals(1, plan.composition.sequences.size)
-        val items = plan.composition.sequences.first().editedMediaItems
+        assertEquals(2, plan.composition.sequences.size)
+        val settings = plan.composition.videoCompositorSettings
+        settings.getOutputSize(listOf(Size(1280, 720), Size(1280, 720)))
+
+        assertEquals(0f, settings.getOverlaySettings(1, 0L).alphaScale, 0.001f)
+        assertEquals(0.5f, settings.getOverlaySettings(1, 250_000L).alphaScale, 0.001f)
+        assertEquals(1f, settings.getOverlaySettings(1, 500_000L).alphaScale, 0.001f)
+        // Outside the transition window the incoming input is transparent before it and
+        // fully opaque after it.
+        assertEquals(0f, settings.getOverlaySettings(1, -1L).alphaScale, 0.001f)
+        assertEquals(1f, settings.getOverlaySettings(1, 600_000L).alphaScale, 0.001f)
+        // The outgoing input stays visible throughout the crossfade.
+        assertEquals(1f, settings.getOverlaySettings(0, 0L).alphaScale, 0.001f)
+        assertEquals(1f, settings.getOverlaySettings(0, 250_000L).alphaScale, 0.001f)
+        assertEquals(1f, settings.getOverlaySettings(0, 500_000L).alphaScale, 0.001f)
+
+        val items = plan.composition.sequences.flatMap { it.editedMediaItems }
             .filter { it.mediaItem.localConfiguration != null }
         assertEquals(listOf("a", "b"), items.map { it.mediaItem.mediaId })
-        assertTrue(
-            items.flatMap { it.effects.videoEffects }.none { it is AlphaScale },
+        assertTrue(items.flatMap { it.effects.videoEffects }.none { it is AlphaScale })
+    }
+
+    @Test
+    fun `a slide ramps the incoming frame anchor across the window`() {
+        val first = clip(
+            "a",
+            startMs = 0L,
+            durationMs = 500L,
+            transitionDurationMs = 500L,
+            transitionType = TransitionType.SLIDE_LEFT,
         )
+        val second = clip("b", startMs = 500L, durationMs = 500L)
+
+        val plan = buildExportComposition(
+            clips = listOf(first, second),
+            layers = emptyList(),
+            aspectRatio = AspectRatio.RATIO_16_9,
+        )
+        val settings = plan.composition.videoCompositorSettings
+        settings.getOutputSize(listOf(Size(1280, 720), Size(1280, 720)))
+
+        assertEquals(1f, settings.getOverlaySettings(1, 0L).overlayFrameAnchor.first, 0.001f)
+        assertEquals(0.5f, settings.getOverlaySettings(1, 250_000L).overlayFrameAnchor.first, 0.001f)
+        assertEquals(0f, settings.getOverlaySettings(1, 500_000L).overlayFrameAnchor.first, 0.001f)
+        assertEquals(1f, settings.getOverlaySettings(1, 250_000L).alphaScale, 0.001f)
     }
 
     private fun clip(
@@ -79,6 +118,7 @@ class TransitionsTest {
         startMs: Long,
         durationMs: Long,
         transitionDurationMs: Long = 0L,
+        transitionType: TransitionType = TransitionType.CROSSFADE,
     ): Clip = Clip(
         id = id,
         projectId = "p1",
@@ -90,7 +130,7 @@ class TransitionsTest {
         trimEndMs = durationMs,
         speed = 1f,
         volumePercent = 100,
-        transition = if (transitionDurationMs > 0L) TransitionType.CROSSFADE else null,
+        transition = if (transitionDurationMs > 0L) transitionType else null,
         transitionDurationMs = transitionDurationMs,
     )
 }

@@ -4,6 +4,15 @@ import com.orbiter.core.model.Clip
 import com.orbiter.core.model.TransitionSpec
 
 /**
+ * Transition geometry shared by the timeline and the exporter.
+ *
+ * `androidx.media3.transformer.Composition` is not an audio-alignment container: it holds
+ * several `EditedMediaItemSequence`s and gives the `VideoCompositorSettings` one input per
+ * video sequence at a common presentation time. That is what lets a crossfade exist here:
+ * two overlapping clips are two sequences, not one sequence with an impossible timestamp.
+ */
+
+/**
  * The duration at the boundary between [first] and [second]. The longer value wins so a
  * transition survives when only one side of the boundary stores it.
  */

@@ -8,6 +8,7 @@ import com.orbiter.core.model.BlendMode
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.EffectType
+import com.orbiter.core.model.TransitionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -55,8 +56,13 @@ class EffectsWiringTest {
             EffectsSheetModel.blends.isEmpty(),
         )
         assertTrue(
-            "a picker must not offer a transition the renderer cannot draw",
-            EffectsSheetModel.transitions.isEmpty(),
+            "the sheet may only offer transitions the compositor can draw",
+            EffectsSheetModel.transitions.map { it.type }.toSet() ==
+                TransitionType.entries.toSet(),
+        )
+        assertTrue(
+            "no transition falls back to Crossfade now that each one has its own ramp",
+            EffectsSheetModel.transitions.none { it.usesCrossfade },
         )
     }
 

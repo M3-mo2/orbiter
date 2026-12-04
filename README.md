@@ -136,10 +136,12 @@ palette from `SPEC.md` — no purple theme, no default Material blue.
 - A transition between adjacent clips has a real duration (0 to half the shorter clip)
   and is painted as the reference's translucent blue range with a border and a badge; its
   width follows that duration. Tapping one selects the clip and opens the Transition tab.
-  A zero length removes the marker. The effects sheet offers no transition type because
-  Media3 1.5.1 has no time-varying `AlphaScale` and `ExoPlayer` playlists cannot overlap
-  two items, so a crossfade cannot be drawn in the preview or written by the exporter.
-  What the editor knows and can show is the length, not a fake effect.
+  A zero length removes the marker. The exporter splits a lane at a transition into two
+  sequences and ramps the incoming frame with a time-varying `VideoCompositorSettings`;
+  Crossfade, Fade to Black, Slide Left, Slide Right and Zoom In are offered. Rendering
+  them in a real `Transformer` run is **UNVERIFIED** here; the compositor's alpha and
+  anchor values are covered by a JVM unit test. The preview playlist still plays clips
+  back to back because ExoPlayer 1.5.1 has no overlapping items.
 - A pan that ends with velocity continues under an `Animatable` exponential decay instead
   of stopping dead. Row height remains 36 dp with no gutters.
 
