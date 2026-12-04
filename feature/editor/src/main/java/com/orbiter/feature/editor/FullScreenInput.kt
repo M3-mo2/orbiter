@@ -1,5 +1,6 @@
 package com.orbiter.feature.editor
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +92,7 @@ fun FullScreenInput(
                 textAlign = TextAlign.Center,
                 // The same resolver the font picker and the editor use, so a family that draws
                 // in one place draws in all of them.
-                fontFamily = FontFamily(OrbiterFonts.typefaceFor(fontFamily)),
+                fontFamily = FontFamily(OrbiterFonts.typefaceFor(fontFamily, LocalContext.current)),
             ),
             cursorBrush = SolidColor(KineMasterColors.km5_white),
             modifier = Modifier

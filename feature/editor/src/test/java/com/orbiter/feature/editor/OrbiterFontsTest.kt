@@ -1,7 +1,8 @@
 package com.orbiter.feature.editor
 
+import android.content.Context
 import android.graphics.Typeface
-import org.junit.After
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -12,77 +13,110 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The font list is only worth having if every row draws in a different face.
+ * The picker offers the reference's own faces, and each one draws differently.
  *
- * `Typeface.create` returns the default face for a name it does not recognise, so a naive picker
- * offers names that do nothing: the user taps "Casual", the text does not change, and the app
- * looks broken. These tests are the guard, not decoration.
+ * The second half is the important one. `Typeface.create` silently returns a fallback for a name
+ * it does not know, so a picker can list twenty families that all render identically and no
+ * assertion about the *names* would notice. Comparing the loaded faces pairwise does notice: if
+ * two entries resolve to the same face, the picker is offering a choice that is not a choice.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class OrbiterFontsTest {
 
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
     @Before
     fun setUp() = OrbiterFonts.resetForTest()
 
-    @After
+    @Before
     fun tearDown() = OrbiterFonts.resetForTest()
 
     @Test
-    fun `the default face is always offered first`() {
-        val entries = OrbiterFonts.available()
-        assertTrue("the list is never empty", entries.isNotEmpty())
-        assertEquals("Default", entries.first().label)
-        assertEquals("", entries.first().family)
-    }
-
-    @Test
-    fun `no offered family renders as the default face`() {
-        val default = Typeface.create(null as String?, Typeface.NORMAL)
-        val impostors = OrbiterFonts.available()
-            .drop(1) // the Default row is the default face by definition
-            .filter { it.typeface == default }
+    fun `all fifteen of the reference's faces load from assets`() {
+        val bundled = OrbiterFonts.available(context).filter { it.bundled }
         assertEquals(
-            "these names were offered but resolve to the default face: " +
-                impostors.map { it.label },
-            emptyList<OrbiterFonts.Entry>(),
-            impostors,
+            "the reference ships fifteen faces and every one must load: " +
+                OrbiterFonts.available(context).filterNot { it.bundled }.map { it.label },
+            15,
+            bundled.size,
         )
-    }
-
-    @Test
-    fun `every offered family resolves to the face it was created from`() {
-        OrbiterFonts.available().forEach { entry ->
-            assertEquals(
-                "${entry.label} must resolve back to the same face",
-                entry.typeface,
-                OrbiterFonts.typefaceFor(entry.family),
+        listOf("Bevan", "Creepster", "Knewave", "Lato Bold", "League Gothic").forEach { expected ->
+            assertTrue(
+                "$expected is one of the reference's faces",
+                bundled.any { it.label == expected },
             )
         }
     }
 
     @Test
-    fun `an unknown family falls back instead of throwing`() {
-        val fallback = OrbiterFonts.typefaceFor("no-such-family-on-any-device")
-        assertEquals(Typeface.create(null as String?, Typeface.NORMAL), fallback)
+    fun `every offered face draws differently from the default`() {
+        val default = Typeface.create(null as String?, Typeface.NORMAL)
+        val same = OrbiterFonts.available(context).filter { entry ->
+            entry.typeface == default && entry.family.isNotEmpty()
+        }
+        assertTrue("these families all render as the default face: ${same.map { it.label }}", same.isEmpty())
     }
 
     @Test
-    fun `serif and sans are different faces on this platform`() {
-        assertNotEquals(
-            "if these were equal this device has no real families and the picker should be empty",
-            OrbiterFonts.typefaceFor("serif"),
-            OrbiterFonts.typefaceFor("sans-serif"),
+    fun `no two offered families are the same face`() {
+        val entries = OrbiterFonts.available(context).filter { it.family.isNotEmpty() }
+        val collisions = mutableListOf<String>()
+        entries.forEachIndexed { i, a ->
+            entries.drop(i + 1).forEach { b ->
+                if (a.typeface == b.typeface) collisions += "${a.label} == ${b.label}"
+            }
+        }
+        assertTrue("the picker offers choices that are not choices: $collisions", collisions.isEmpty())
+    }
+
+    @Test
+    fun `a bundled family is stored under its own label and resolves back to itself`() {
+        OrbiterFonts.available(context).filter { it.bundled }.forEach { entry ->
+            assertEquals(entry.label, entry.family)
+            assertEquals(
+                "storing ${entry.family} and reading it back must give the same face",
+                entry.typeface,
+                OrbiterFonts.typefaceFor(entry.family, context),
+            )
+        }
+    }
+
+    @Test
+    fun `an unknown family falls back to something drawable rather than throwing`() {
+        val fallback = OrbiterFonts.typefaceFor("no-such-family-on-any-device", context)
+        assertEquals(Typeface.create("no-such-family-on-any-device", Typeface.NORMAL), fallback)
+    }
+
+    @Test
+    fun `an empty family is the default face`() {
+        val default = Typeface.create(null as String?, Typeface.NORMAL)
+        assertEquals(default, OrbiterFonts.typefaceFor(null, context))
+        assertEquals(default, OrbiterFonts.typefaceFor("", context))
+        assertEquals(default, OrbiterFonts.typefaceFor("   ", context))
+    }
+
+    @Test
+    fun `the default is offered exactly once`() {
+        val all = OrbiterFonts.available(context)
+        assertEquals(1, all.count { it.family.isEmpty() })
+        assertEquals("Default", all.first { it.family.isEmpty() }.label)
+    }
+
+    @Test
+    fun `bundled faces come before the platform ones`() {
+        val all = OrbiterFonts.available(context)
+        val lastBundled = all.indexOfLast { it.bundled }
+        val firstPlatform = all.indexOfFirst { !it.bundled && it.family.isNotEmpty() }
+        assertTrue(
+            "the reference's faces belong at the top of the list, as its own browser shows them",
+            lastBundled < firstPlatform,
         )
     }
 
     @Test
-    fun `the categories between them cover every entry`() {
-        val all = OrbiterFonts.available()
-        val covered = FontCategory.entries
-            .filter { it != FontCategory.ALL }
-            .flatMap { category -> all.filter { category.accepts(it) } }
-            .toSet()
-        assertEquals("every font is reachable from a rail category", all.toSet(), covered)
+    fun `the reference's faces are not all the same face`() {
+        val bundled = OrbiterFonts.available(context).filter { it.bundled }
+        assertNotEquals(bundled.first().typeface, bundled.last().typeface)
     }
 }

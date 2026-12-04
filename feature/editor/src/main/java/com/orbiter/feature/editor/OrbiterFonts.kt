@@ -1,32 +1,64 @@
 package com.orbiter.feature.editor
 
+import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontFamily
 
 /**
  * The families this app can actually draw.
  *
- * [CANDIDATES] is the set of Android platform families documented since API 21. That list is not
- * trusted on its own: `Typeface.create` returns the default face for a name it does not know, and
- * a font picker that lists a name which renders as the fallback is worse than no picker, because
- * the user picks it, sees nothing change, and concludes the app is broken.
+ * Two sources, in the order the reference offers them.
  *
- * So [available] keeps a candidate only when `Typeface.create` gives back an instance distinct
- * from the default. Typeface instances are cached per (family, style), so two names that both
- * resolve to the default compare equal and the impostor is dropped.
+ * **Bundled.** The reference ships fifteen faces in `assets/` and its font browser lists those
+ * first — Bevan, Creepster, Knewave, Lato Bold and so on. They are now in
+ * `core/ui/src/main/assets/fonts` and every one of them is guaranteed to draw, because a face
+ * that loads from a file cannot silently resolve to something else.
+ *
+ * **Platform.** Android's documented families since API 21. These are not trusted on their own:
+ * `Typeface.create` returns the default face for a name it does not know, and a picker that lists
+ * a name which renders as the fallback is worse than no picker, because the user picks it, sees
+ * nothing change, and concludes the app is broken. So a platform candidate is kept only when
+ * `Typeface.create` gives back an instance distinct from the default.
+ *
+ * Before this the picker offered *only* the platform names, which is why a font choice in this
+ * app never looked like a font choice in the reference: the reference's own faces were not there.
  */
 object OrbiterFonts {
 
-    /** The label shown in the list, paired with the platform family name. */
-    data class Entry(val label: String, val family: String, val typeface: Typeface) {
+    /** The label shown in the list, paired with the family name that is stored on a layer. */
+    data class Entry(
+        val label: String,
+        val family: String,
+        val typeface: Typeface,
+        val bundled: Boolean,
+    ) {
         val fontFamily: FontFamily get() = FontFamily(typeface)
     }
+
+    /** The reference's fifteen faces, in the order its own `assets/` lists them. */
+    private val BUNDLED: List<Pair<String, String>> = listOf(
+        "Bevan" to "fonts/bevan.ttf",
+        "Creepster" to "fonts/creepster-regular.ttf",
+        "Goudy StM Italic" to "fonts/goudy_stm_italic.ttf",
+        "Great Vibes" to "fonts/greatvibes-regular.ttf",
+        "Junction" to "fonts/junction.ttf",
+        "Knewave" to "fonts/knewave.ttf",
+        "Lato Bold" to "fonts/lato-bold.ttf",
+        "League Gothic" to "fonts/leaguegothic.ttf",
+        "League Script" to "fonts/leaguescript.ttf",
+        "Linden Hill" to "fonts/lindenhill.ttf",
+        "Orbitron Bold" to "fonts/orbitron-bold.ttf",
+        "Orbitron Medium" to "fonts/orbitron-medium.ttf",
+        "Raleway Thin" to "fonts/raleway_thin.ttf",
+        "Redressed" to "fonts/redressed.ttf",
+        "Sniglet" to "fonts/sniglet.ttf",
+    )
 
     /**
      * Documented platform families. `null` stands for the default face, which is always present
      * and is the value a text layer already has.
      */
-    private val CANDIDATES: List<Pair<String, String?>> = listOf(
+    private val PLATFORM: List<Pair<String, String?>> = listOf(
         "Default" to null,
         "Roboto" to "sans-serif",
         "Roboto Light" to "sans-serif-light",
@@ -46,18 +78,32 @@ object OrbiterFonts {
     private val cache = LinkedHashMap<String?, Entry>()
 
     /**
-     * Every family that resolves to something other than the default face, plus the default
-     * itself, in [CANDIDATES] order. Computed once; Typeface creation is not free.
+     * The reference's faces, then every platform family that resolves to something other than the
+     * default face, then the default itself. Computed once: loading seventeen files is not free.
      */
     @Synchronized
-    fun available(): List<Entry> {
+    fun available(context: Context): List<Entry> {
         if (cache.isNotEmpty()) return cache.values.toList()
+
+        BUNDLED.forEach { (label, path) ->
+            val typeface = runCatching { Typeface.createFromAsset(context.assets, path) }.getOrNull()
+            if (typeface != null) {
+                cache[label] = Entry(label = label, family = label, typeface = typeface, bundled = true)
+            }
+        }
+
         val default = Typeface.create(null as String?, Typeface.NORMAL)
-        CANDIDATES.forEach { (label, family) ->
+        cache[null] = Entry(label = "Default", family = "", typeface = default, bundled = false)
+        PLATFORM.forEach { (label, family) ->
+            if (family == null) return@forEach
             val typeface = Typeface.create(family, Typeface.NORMAL)
-            val resolves = family == null || typeface != default
-            if (resolves) {
-                cache[family] = Entry(label = label, family = family ?: "", typeface = typeface)
+            if (typeface != default) {
+                cache[family] = Entry(
+                    label = label,
+                    family = family,
+                    typeface = typeface,
+                    bundled = false,
+                )
             }
         }
         return cache.values.toList()
@@ -65,9 +111,9 @@ object OrbiterFonts {
 
     /** The face for a stored family name, falling back to the default when it is unknown. */
     @Synchronized
-    fun typefaceFor(family: String?): Typeface {
+    fun typefaceFor(family: String?, context: Context): Typeface {
         if (family.isNullOrBlank()) return Typeface.create(null as String?, Typeface.NORMAL)
-        available()
+        available(context)
         return cache[family]?.typeface ?: Typeface.create(family, Typeface.NORMAL)
     }
 

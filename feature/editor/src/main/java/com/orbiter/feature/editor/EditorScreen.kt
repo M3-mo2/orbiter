@@ -93,6 +93,8 @@ import com.orbiter.core.media.GainAudioProcessor
 import com.orbiter.core.media.TimelinePlaylistFactory
 import com.orbiter.core.media.fadeMultiplier
 import com.orbiter.core.model.Clip
+import com.orbiter.core.ui.R
+import com.orbiter.core.ui.component.KineIcon
 import com.orbiter.core.ui.theme.OrbiterPalette
 import com.orbiter.core.ui.timeline.TimelineTokens
 import com.orbiter.feature.editor.timeline.TimelineCanvas
@@ -1227,177 +1229,58 @@ private fun PreviewSurface(
     }
 }
 
-@Composable
-internal fun PlayGlyph(color: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val path = Path().apply {
-            moveTo(size.width * 0.34f, size.height * 0.2f)
-            lineTo(size.width * 0.8f, size.height * 0.5f)
-            lineTo(size.width * 0.34f, size.height * 0.8f)
-            close()
-        }
-        drawPath(path, color)
-    }
-}
-
-@Composable
-private fun PauseGlyph(color: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val barWidth = size.width * 0.16f
-        drawRect(
-            color = color,
-            topLeft = Offset(size.width * 0.3f, size.height * 0.22f),
-            size = Size(barWidth, size.height * 0.56f),
-        )
-        drawRect(
-            color = color,
-            topLeft = Offset(size.width * 0.54f, size.height * 0.22f),
-            size = Size(barWidth, size.height * 0.56f),
-        )
-    }
-}
-
+/**
+ * The tool's icon, from the reference's own drawable set.
+ *
+ * These six glyphs used to be drawn here with `Canvas` primitives — a rounded rectangle with a
+ * circle in it for Media Browser, two bars for the camera. They were drawn by someone reading
+ * layout XML rather than looking at the app, and they looked it. The reference ships
+ * `ic_action_mediabrowser`, `ic_action_layer`, `ic_action_audio`, `ic_action_rec`,
+ * `ic_action_camcorder` and `ic_action_camera` as vector drawables at 26dip; those are now in
+ * `core:ui`'s resources and are drawn exactly as shipped.
+ */
 @Composable
 private fun ToolGlyph(tool: EditorTool, tint: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(24.dp)) {
-        val stroke = Stroke(width = 1.5.dp.toPx())
-        val w = size.width
-        val h = size.height
-        when (tool) {
-            EditorTool.MEDIA_BROWSER -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.12f, h * 0.2f),
-                    size = Size(w * 0.76f, h * 0.6f),
-                    cornerRadius = CornerRadius(3.dp.toPx()),
-                    style = stroke,
-                )
-                drawCircle(
-                    color = tint,
-                    radius = w * 0.08f,
-                    center = Offset(w * 0.68f, h * 0.38f),
-                )
-                val mountain = Path().apply {
-                    moveTo(w * 0.18f, h * 0.72f)
-                    lineTo(w * 0.4f, h * 0.46f)
-                    lineTo(w * 0.55f, h * 0.62f)
-                    lineTo(w * 0.66f, h * 0.52f)
-                    lineTo(w * 0.82f, h * 0.72f)
-                }
-                drawPath(mountain, tint, style = stroke)
-            }
+    KineIcon(
+        id = tool.iconRes,
+        modifier = modifier.size(22.dp),
+        tint = tint,
+    )
+}
 
-            EditorTool.LAYER -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.16f, h * 0.24f),
-                    size = Size(w * 0.6f, h * 0.4f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = stroke,
-                )
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.26f, h * 0.4f),
-                    size = Size(w * 0.6f, h * 0.4f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = stroke,
-                )
-            }
-
-            EditorTool.AUDIO -> {
-                drawCircle(
-                    color = tint,
-                    radius = w * 0.12f,
-                    center = Offset(w * 0.36f, h * 0.68f),
-                    style = stroke,
-                )
-                drawLine(
-                    color = tint,
-                    start = Offset(w * 0.48f, h * 0.68f),
-                    end = Offset(w * 0.48f, h * 0.24f),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-                drawLine(
-                    color = tint,
-                    start = Offset(w * 0.48f, h * 0.24f),
-                    end = Offset(w * 0.72f, h * 0.32f),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            }
-
-            EditorTool.REC -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.36f, h * 0.12f),
-                    size = Size(w * 0.28f, h * 0.42f),
-                    cornerRadius = CornerRadius(w * 0.14f),
-                    style = stroke,
-                )
-                drawArc(
-                    color = tint,
-                    startAngle = 0f,
-                    sweepAngle = 180f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.26f, h * 0.3f),
-                    size = Size(w * 0.48f, h * 0.36f),
-                    style = stroke,
-                )
-                drawLine(
-                    color = tint,
-                    start = Offset(w * 0.5f, h * 0.68f),
-                    end = Offset(w * 0.5f, h * 0.84f),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-                drawLine(
-                    color = tint,
-                    start = Offset(w * 0.34f, h * 0.86f),
-                    end = Offset(w * 0.66f, h * 0.86f),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            }
-
-            EditorTool.CAMCORDER -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.1f, h * 0.32f),
-                    size = Size(w * 0.54f, h * 0.4f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = stroke,
-                )
-                val lens = Path().apply {
-                    moveTo(w * 0.64f, h * 0.38f)
-                    lineTo(w * 0.9f, h * 0.26f)
-                    lineTo(w * 0.9f, h * 0.74f)
-                    lineTo(w * 0.64f, h * 0.62f)
-                    close()
-                }
-                drawPath(lens, tint, style = stroke)
-            }
-
-            EditorTool.CAMERA -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.1f, h * 0.3f),
-                    size = Size(w * 0.8f, h * 0.46f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = stroke,
-                )
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.36f, h * 0.18f),
-                    size = Size(w * 0.28f, h * 0.12f),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                    style = stroke,
-                )
-                drawCircle(
-                    color = tint,
-                    radius = w * 0.16f,
-                    center = Offset(w * 0.5f, h * 0.53f),
-                    style = stroke,
-                )
-            }
-        }
+/** The reference's icon for each tool, by the name it uses in its own resources. */
+private val EditorTool.iconRes: Int
+    get() = when (this) {
+        EditorTool.MEDIA_BROWSER -> R.drawable.ic_action_mediabrowser_enabled
+        EditorTool.LAYER -> R.drawable.ic_action_layer_enabled
+        EditorTool.AUDIO -> R.drawable.ic_action_audio_enabled
+        EditorTool.REC -> R.drawable.ic_action_rec_enabled
+        EditorTool.CAMCORDER -> R.drawable.ic_action_camcorder_enabled
+        EditorTool.CAMERA -> R.drawable.ic_action_camera_enabled
     }
+
+/**
+ * The play and pause glyphs, from the reference's own drawables.
+ *
+ * These were a triangle and two bars drawn with `Canvas`, sized to whatever looked right. The
+ * reference ships `ic_media_play` and `ic_media_pause`; they are drawn instead.
+ */
+@Composable
+internal fun PlayGlyph(color: Color) {
+    KineIcon(
+        id = R.drawable.ic_media_play,
+        modifier = Modifier.size(22.dp),
+        tint = color,
+    )
+}
+
+@Composable
+internal fun PauseGlyph(color: Color) {
+    KineIcon(
+        id = R.drawable.ic_media_pause,
+        modifier = Modifier.size(22.dp),
+        tint = color,
+    )
 }
 
 private fun formatTime(ms: Long): String {

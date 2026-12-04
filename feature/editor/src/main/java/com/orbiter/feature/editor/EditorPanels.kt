@@ -1,5 +1,6 @@
 package com.orbiter.feature.editor
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -247,7 +248,7 @@ private fun LayerOptionsColumns(
                         fontWeight = FontWeight.SemiBold,
                         // The chosen family is visible while editing, not only after a render:
                         // a picker whose effect cannot be seen is a picker nobody trusts.
-                        fontFamily = FontFamily(OrbiterFonts.typefaceFor(block.layerFontFamily)),
+                        fontFamily = FontFamily(OrbiterFonts.typefaceFor(block.layerFontFamily, LocalContext.current)),
                     ),
                     cursorBrush = SolidColor(OrbiterPalette.Accent),
                     modifier = Modifier
@@ -293,8 +294,8 @@ private fun LayerOptionsColumns(
                 Text(
                     // The family's own label, so the row says what the layer currently draws in.
                     text = block.layerFontFamily.ifBlank { "Default" }
-                        .let { name -> OrbiterFonts.available().firstOrNull { it.family == name }?.label ?: name },
-                    fontFamily = FontFamily(OrbiterFonts.typefaceFor(block.layerFontFamily)),
+                        .let { name -> OrbiterFonts.available(LocalContext.current).firstOrNull { it.family == name }?.label ?: name },
+                    fontFamily = FontFamily(OrbiterFonts.typefaceFor(block.layerFontFamily, LocalContext.current)),
                     color = OrbiterPalette.OnSurface,
                     fontSize = 13.sp,
                     modifier = Modifier.testTag("editor.layer.options.fontValue"),

@@ -1,5 +1,6 @@
 package com.orbiter.feature.editor
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +51,8 @@ fun FontBrowser(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val entries = remember { OrbiterFonts.available() }
+    val context = LocalContext.current
+    val entries = remember(context) { OrbiterFonts.available(context) }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(FontCategory.ALL) }
 

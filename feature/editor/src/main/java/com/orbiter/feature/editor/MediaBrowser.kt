@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
+import com.orbiter.core.ui.component.KineIcon
 import com.orbiter.core.ui.theme.OrbiterPalette
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -801,42 +802,15 @@ private fun MediaThumbnail(
 
 @Composable
 private fun ThumbnailPlaceholder(kind: MediaKind) {
-    Canvas(modifier = Modifier.size(28.dp)) {
-        val stroke = Stroke(width = 1.5.dp.toPx())
-        when (kind) {
-            MediaKind.VIDEO, MediaKind.AUDIO -> {
-                val path = Path().apply {
-                    moveTo(size.width * 0.32f, size.height * 0.2f)
-                    lineTo(size.width * 0.78f, size.height * 0.5f)
-                    lineTo(size.width * 0.32f, size.height * 0.8f)
-                    close()
-                }
-                drawPath(path, OrbiterPalette.Muted)
-            }
-            MediaKind.IMAGE -> {
-                drawRoundRect(
-                    color = OrbiterPalette.Muted,
-                    topLeft = Offset(size.width * 0.1f, size.height * 0.16f),
-                    size = Size(size.width * 0.8f, size.height * 0.68f),
-                    cornerRadius = CornerRadius(3.dp.toPx()),
-                    style = stroke,
-                )
-                drawCircle(
-                    color = OrbiterPalette.Muted,
-                    radius = size.width * 0.08f,
-                    center = Offset(size.width * 0.68f, size.height * 0.38f),
-                )
-                val mountain = Path().apply {
-                    moveTo(size.width * 0.18f, size.height * 0.72f)
-                    lineTo(size.width * 0.4f, size.height * 0.48f)
-                    lineTo(size.width * 0.56f, size.height * 0.64f)
-                    lineTo(size.width * 0.66f, size.height * 0.54f)
-                    lineTo(size.width * 0.82f, size.height * 0.72f)
-                }
-                drawPath(mountain, OrbiterPalette.Muted, style = stroke)
-            }
-        }
-    }
+    KineIcon(
+        id = when (kind) {
+            MediaKind.VIDEO -> com.orbiter.core.ui.R.drawable.ic_media_video
+            MediaKind.IMAGE -> com.orbiter.core.ui.R.drawable.ic_media_image
+            MediaKind.AUDIO -> com.orbiter.core.ui.R.drawable.ic_media_audio_enabled
+        },
+        modifier = Modifier.size(28.dp),
+        tint = OrbiterPalette.Muted,
+    )
 }
 
 @Composable

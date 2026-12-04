@@ -632,7 +632,7 @@ private class AndroidLayerRenderer(
             color = layer.colorArgb
             textAlign = Paint.Align.CENTER
             textSize = layer.fontSizeSp * height / 360f
-            typeface = layerTextTypeface(layer.fontFamily)
+            typeface = layerTextTypeface(layer.fontFamily, context)
         }
         val lines = text.split('\n')
         val lineHeight = (paint.descent() - paint.ascent()) * 1.15f
@@ -808,12 +808,56 @@ internal fun presentationFor(
  * to draw the same thing the editor drew. Exposed for a test because the alternative is
  * asserting on a bitmap.
  */
-internal fun layerTextTypeface(family: String?): Typeface =
+internal fun layerTextTypeface(family: String?, context: Context? = null): Typeface =
     if (family.isNullOrBlank()) {
         Typeface.DEFAULT
     } else {
-        Typeface.create(family, Typeface.NORMAL)
+        // The reference ships its own faces as assets and the picker offers those first, so a
+        // stored family is usually a bundled file name rather than a platform family. Only fall
+        // back to the platform when no asset of that name exists.
+        bundledTypeface(family, context) ?: Typeface.create(family, Typeface.NORMAL)
     }
+
+/**
+ * A typeface from `assets/fonts`, or null when the family is not one of the bundled ones.
+ *
+ * The files are the reference's own fifteen; see `ReferenceFonts` for the names it offers.
+ */
+internal fun bundledTypeface(family: String, context: Context?): Typeface? {
+    if (context == null) return null
+    val assetPath = ReferenceFonts.assetPathFor(family) ?: return null
+    return runCatching { Typeface.createFromAsset(context.assets, assetPath) }
+        .onFailure { android.util.Log.w("ProjectExporter", "bundled face $assetPath failed", it) }
+        .getOrNull()
+}
+
+/** The fifteen faces the reference ships in `assets/`, as it names them in its font browser. */
+internal object ReferenceFonts {
+
+    /** The stored family name and the asset it maps to. */
+    val entries: List<Pair<String, String>> = listOf(
+        "Bevan" to "fonts/bevan.ttf",
+        "Creepster" to "fonts/creepster-regular.ttf",
+        "Goudy StM Italic" to "fonts/goudy_stm_italic.ttf",
+        "Great Vibes" to "fonts/greatvibes-regular.ttf",
+        "Junction" to "fonts/junction.ttf",
+        "Knewave" to "fonts/knewave.ttf",
+        "Lato Bold" to "fonts/lato-bold.ttf",
+        "League Gothic" to "fonts/leaguegothic.ttf",
+        "League Script" to "fonts/leaguescript.ttf",
+        "Linden Hill" to "fonts/lindenhill.ttf",
+        "Orbitron Bold" to "fonts/orbitron-bold.ttf",
+        "Orbitron Medium" to "fonts/orbitron-medium.ttf",
+        "Raleway Thin" to "fonts/raleway_thin.ttf",
+        "Redressed" to "fonts/redressed.ttf",
+        "Sniglet" to "fonts/sniglet.ttf",
+    )
+
+    private val byName: Map<String, String> = entries.toMap()
+
+    /** The asset path for a stored family name, or null when the name is a platform family. */
+    fun assetPathFor(family: String): String? = byName[family]
+}
 
 /**
  * Names the temporary export files. The counter is process-wide and monotonic, so two
