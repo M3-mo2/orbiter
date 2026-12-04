@@ -62,6 +62,10 @@ android {
 
     buildFeatures {
         compose = true
+        // The Settings screen reports the version, and the version is only true at build time:
+        // it comes from the tag through -PorbiterVersionName. Reading it from a constant is what
+        // let twelve releases claim to be 0.1.0.
+        buildConfig = true
     }
 }
 

@@ -26,6 +26,7 @@ import com.orbiter.feature.editor.EditorRoute
 import com.orbiter.feature.editor.PreviewPlayRoute
 import com.orbiter.feature.home.CreateProjectRoute
 import com.orbiter.feature.home.HomeRoute
+import com.orbiter.feature.home.SettingsRoute
 import com.orbiter.feature.home.HomeTab
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,7 @@ private object Routes {
     const val ME = "me"
     const val EDITOR = "editor/{projectId}?autoOpen={autoOpen}"
     const val PREVIEW_PLAY = "previewPlay/{projectId}"
+    const val SETTINGS = "settings"
 }
 
 private fun routeFor(tab: HomeTab): String = when (tab) {
@@ -127,9 +129,18 @@ fun OrbiterApp() {
             }
 
             composable(Routes.ME) {
-                EmptyTabScreen(
-                    title = "Me",
-                    message = "Your account and app settings will live here.",
+                // The reference's HomeScreenActivity opens SettingsActivity from this tab, and
+                // every row it can honour is on that screen.
+                SettingsRoute(
+                    versionName = BuildConfig.VERSION_NAME,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.SETTINGS) {
+                SettingsRoute(
+                    versionName = BuildConfig.VERSION_NAME,
+                    onBack = { navController.popBackStack() },
                 )
             }
 

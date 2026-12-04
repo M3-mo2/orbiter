@@ -93,4 +93,16 @@ class HomeScreenshotTest {
             CreateProjectScreen(uiState = CreateProjectUiState(), onEvent = {})
         }
     }
+
+    @Test
+    fun `the settings screen`() {
+        render("settings", 800, 1400) {
+            SettingsScreen(
+                versionName = "0.9.3",
+                projectCount = 4,
+                onResetApp = {},
+                onBack = {},
+            )
+        }
+    }
 }
