@@ -57,6 +57,11 @@ data class TimelineBlock(
     val layerFontSizeSp: Float = 32f,
     /** Platform family name for a text layer; empty means the default face. */
     val layerFontFamily: String = "",
+    /** Crop as fractions inset from each edge; zero everywhere means uncropped. */
+    val cropLeft: Float = 0f,
+    val cropRight: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropBottom: Float = 0f,
     val layerStickerShape: String? = null,
     val layerContentUri: String? = null,
     val rotationQuarterTurns: Int = 0,
@@ -139,6 +144,8 @@ data class EditorUiState(
     val showFontBrowser: Boolean = false,
     /** The reference types a text layer on its own full screen. */
     val showFullScreenInput: Boolean = false,
+    /** The crop overlay covers the preview while a clip is being cropped. */
+    val showCrop: Boolean = false,
     val exportSheet: ExportSheetState? = null,
 ) {
     companion object {
@@ -443,6 +450,10 @@ internal fun Clip.toTimelineBlock(style: TimelineStyle): TimelineBlock = Timelin
     opacity = opacity,
     transition = transition,
     transitionDurationMs = transitionDurationMs,
+    cropLeft = cropLeft,
+    cropRight = cropRight,
+    cropTop = cropTop,
+    cropBottom = cropBottom,
 )
 
 internal fun TimelineStyle.isAudio(): Boolean = when (this) {

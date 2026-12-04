@@ -28,6 +28,7 @@ import androidx.media3.common.util.Size
 import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.Crop
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.VideoCompositorSettings
 import androidx.media3.transformer.Composition
@@ -399,8 +400,42 @@ internal fun videoEffectsFor(clip: Clip): List<Effect> {
         // the shortened presentation duration the Transformer uses for the sequence.
         if (speed != 1f) add(SpeedChangeEffect(speed))
         if (opacity < 1f) add(AlphaScale(opacity))
+        cropFor(clip)?.let(::add)
     }
 }
+
+/**
+ * The crop, as a media3 [Crop].
+ *
+ * `Crop(float left, float right, float bottom, float top)` takes the four sides of the kept
+ * rectangle in normalised coordinates, not four insets: its own constructor asserts
+ * `right > left` and `top > bottom`, which is why four zeroes throw. So the model's insets are
+ * converted here — `right = 1 - cropRight`, `top = 1 - cropTop` — once, in one place, instead of
+ * every caller remembering which of the two spaces it is in.
+ *
+ * Note also that the platform orders the parameters bottom before top while the model stores top
+ * before bottom; a positional call mirrors the crop vertically and still looks plausible.
+ *
+ * Null when nothing is inset, because an identity crop is a no-op the pipeline would still pay for.
+ */
+internal fun cropFor(clip: Clip): Crop? {
+    if (!clip.isCropped) return null
+    val left = clip.cropLeft.coerceIn(0f, MAX_INSET)
+    val rightInset = clip.cropRight.coerceIn(0f, MAX_INSET)
+    val topInset = clip.cropTop.coerceIn(0f, MAX_INSET)
+    val bottom = clip.cropBottom.coerceIn(0f, MAX_INSET)
+    // Opposite insets may not consume the frame between them; the assert below would throw.
+    if (left + rightInset >= 1f || topInset + bottom >= 1f) return null
+    return Crop(
+        left,
+        1f - rightInset,
+        bottom,
+        1f - topInset,
+    )
+}
+
+/** No edge may be inset by more than this share of the frame. */
+private const val MAX_INSET = 0.95f
 
 private fun overlaySequence(layer: Layer, rendered: RenderedLayer): EditedMediaItemSequence {
     val startUs = layer.startMs.coerceAtLeast(0L) * 1_000L

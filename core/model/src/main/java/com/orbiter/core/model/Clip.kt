@@ -19,6 +19,17 @@ data class Clip(
     val opacity: Float = 1f,
     val transition: TransitionType? = null,
     val transitionDurationMs: Long = 0L,
+    /**
+     * The crop applied to this clip, as fractions of the source frame inset from each edge.
+     *
+     * Stored as fractions rather than pixels so the same project crops identically whatever
+     * the source resolution, and so the exporter and the preview can use the value without
+     * knowing the decoder's output size.
+     */
+    val cropLeft: Float = 0f,
+    val cropRight: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropBottom: Float = 0f,
 ) {
     /**
      * The transition at this clip's outgoing boundary, or null when its length is zero.
@@ -44,6 +55,10 @@ data class Clip(
             }
             return (trimmedSourceMs / safeSpeed).toLong().coerceAtLeast(0L)
         }
+
+    /** True when any edge is inset, which is the only case that needs an effect. */
+    val isCropped: Boolean
+        get() = cropLeft > 0f || cropRight > 0f || cropTop > 0f || cropBottom > 0f
 
     companion object {
         const val MIN_SPEED = 0.01f

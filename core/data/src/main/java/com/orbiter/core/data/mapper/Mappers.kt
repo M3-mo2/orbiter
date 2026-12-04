@@ -70,6 +70,10 @@ fun ClipEntity.toModel(): Clip = Clip(
     opacity = opacity,
     transition = transitionType?.toTransitionType(),
     transitionDurationMs = transitionDurationMs,
+    cropLeft = cropLeft,
+    cropRight = cropRight,
+    cropTop = cropTop,
+    cropBottom = cropBottom,
 )
 
 fun Clip.toEntity(): ClipEntity = ClipEntity(
@@ -92,6 +96,10 @@ fun Clip.toEntity(): ClipEntity = ClipEntity(
     opacity = opacity,
     transitionType = transition?.name,
     transitionDurationMs = transitionDurationMs,
+    cropLeft = cropLeft,
+    cropRight = cropRight,
+    cropTop = cropTop,
+    cropBottom = cropBottom,
 )
 
 fun LayerEntity.toModel(): Layer = Layer(

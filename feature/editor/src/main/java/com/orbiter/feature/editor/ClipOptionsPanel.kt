@@ -432,6 +432,14 @@ private fun CropControl(
                 testTag = "editor.crop.${chip.label}",
             )
         }
+        // The chips above set the *project* ratio. Cropping the clip itself is a different
+        // operation and needs its own entry, or the row offers ratios while the word says crop.
+        PanelChip(
+            label = "Crop clip",
+            selected = false,
+            onClick = { onEvent(OpenCrop) },
+            testTag = "editor.crop.clip",
+        )
     }
 }
 

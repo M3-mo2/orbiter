@@ -23,7 +23,7 @@ import com.orbiter.core.data.db.entity.ProjectEntity
         AudioSettingsEntity::class,
         EffectEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class OrbiterDatabase : RoomDatabase() {
@@ -134,6 +134,18 @@ abstract class OrbiterDatabase : RoomDatabase() {
                     "ALTER TABLE projects ADD COLUMN imageFit " +
                         "TEXT NOT NULL DEFAULT 'FIT'",
                 )
+            }
+        }
+
+        @JvmField
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Zero on every edge means uncropped, which is what every existing clip is.
+                listOf("cropLeft", "cropRight", "cropTop", "cropBottom").forEach { column ->
+                    db.execSQL(
+                        "ALTER TABLE clips ADD COLUMN $column REAL NOT NULL DEFAULT 0.0",
+                    )
+                }
             }
         }
 

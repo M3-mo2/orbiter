@@ -356,6 +356,21 @@ fun EditorScreen(
             .fillMaxSize()
             .background(OrbiterPalette.Background),
     ) {
+        // Cropping covers the preview while it is open: it edits the frame the preview shows.
+        if (uiState.showCrop) {
+            val target = uiState.tracks
+                .flatMap { it.blocks }
+                .firstOrNull { it.id == uiState.selectedClipId }
+            if (target != null) {
+                CropOverlay(
+                    clip = target,
+                    onApply = { left, right, top, bottom ->
+                        onEvent(SetClipCrop(target.id, left, right, top, bottom))
+                    },
+                    onCancel = { onEvent(CloseCrop) },
+                )
+            }
+        }
         // The reference types a text layer on a full screen of its own (fullscreeninput.xml).
         if (uiState.showFullScreenInput) {
             val textLayer = uiState.tracks

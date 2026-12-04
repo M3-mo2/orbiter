@@ -253,6 +253,12 @@ class EditorViewModel @Inject constructor(
             is SetLayerFontFamily -> setLayerFontFamily(event)
             OpenFontBrowser -> updateState { it.copy(showFontBrowser = true) }
             OpenFullScreenInput -> updateState { it.copy(showFullScreenInput = true) }
+            OpenCrop -> updateState { it.copy(showCrop = true) }
+            CloseCrop -> updateState { it.copy(showCrop = false) }
+            is SetClipCrop -> {
+                setClipCrop(event)
+                updateState { it.copy(showCrop = false) }
+            }
             CloseFullScreenInput -> updateState { it.copy(showFullScreenInput = false) }
             CloseFontBrowser -> updateState { it.copy(showFontBrowser = false) }
             is SetLayerFontFamilyAndClose -> {
@@ -669,6 +675,55 @@ class EditorViewModel @Inject constructor(
     private fun setLayerFontSize(event: SetLayerFontSize) {
         updateLayer(event.layerId) {
             it.copy(fontSizeSp = event.fontSizeSp.coerceAtLeast(MIN_FONT_SIZE_SP))
+        }
+    }
+
+    /**
+     * Stores a crop. The edges are clamped so opposite sides can never meet: a value of 1.0 would
+     * leave nothing to draw and the exporter would drop the effect silently, which reads as the
+     * crop being ignored.
+     */
+    private fun setClipCrop(event: SetClipCrop) {
+        val left = event.left.coerceIn(0f, MAX_CROP_EDGE)
+        val right = event.right.coerceIn(0f, MAX_CROP_EDGE)
+        val top = event.top.coerceIn(0f, MAX_CROP_EDGE)
+        val bottom = event.bottom.coerceIn(0f, MAX_CROP_EDGE)
+        val horizontal = if (left + right > MAX_CROP_EDGE) {
+            val scale = MAX_CROP_EDGE / (left + right)
+            left * scale to right * scale
+        } else {
+            left to right
+        }
+        val vertical = if (top + bottom > MAX_CROP_EDGE) {
+            val scale = MAX_CROP_EDGE / (top + bottom)
+            top * scale to bottom * scale
+        } else {
+            top to bottom
+        }
+        updateBlock(event.clipId) {
+            it.copy(
+                cropLeft = horizontal.first,
+                cropRight = horizontal.second,
+                cropTop = vertical.first,
+                cropBottom = vertical.second,
+            )
+        }
+    
+        // The block is the view; the clip is what the exporter reads, so the same four numbers
+        // are written to both. A crop that only reached the block would disappear on reopen and
+        // never reach the file.
+        val id = projectId ?: return
+        viewModelScope.launch {
+            val clip = repository.getClip(event.clipId) ?: return@launch
+            repository.updateClip(
+                clip.copy(
+                    cropLeft = horizontal.first,
+                    cropRight = horizontal.second,
+                    cropTop = vertical.first,
+                    cropBottom = vertical.second,
+                ),
+            )
+            recomputeProject(id)
         }
     }
 
@@ -1463,6 +1518,10 @@ class EditorViewModel @Inject constructor(
         contrast = block.contrast,
         saturation = block.saturation,
         colorTint = block.colorTint,
+        cropLeft = block.cropLeft,
+        cropRight = block.cropRight,
+        cropTop = block.cropTop,
+        cropBottom = block.cropBottom,
     )
 
     private fun deleteSelectedClip() {
@@ -1611,6 +1670,15 @@ class EditorViewModel @Inject constructor(
         val contrast: Int = 0,
         val saturation: Int = 0,
         val colorTint: String? = null,
+        /**
+         * The crop. It belongs here because this override is what survives a timeline rebuild,
+         * and because the exporter reads the clip: a crop stored only in the block would vanish
+         * on the next reopen and never reach the file.
+         */
+        val cropLeft: Float = 0f,
+        val cropRight: Float = 0f,
+        val cropTop: Float = 0f,
+        val cropBottom: Float = 0f,
     )
 
 
@@ -1621,6 +1689,8 @@ class EditorViewModel @Inject constructor(
         const val MIN_CLIP_SPEED = 0.25f
         const val MAX_CLIP_SPEED = 4f
         const val MIN_FONT_SIZE_SP = 8f
+        /** No crop edge may inset more than this; two opposite edges may not sum past it. */
+        const val MAX_CROP_EDGE = 0.9f
         const val KEY_PROJECT_ID = "editor.projectId"
         const val KEY_PLAYHEAD_MS = "editor.playheadMs"
         const val KEY_SELECTED_CLIP_ID = "editor.selectedClipId"

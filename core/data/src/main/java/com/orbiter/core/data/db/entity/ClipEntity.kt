@@ -40,4 +40,8 @@ data class ClipEntity(
     val opacity: Float = 1f,
     val transitionType: String? = null,
     val transitionDurationMs: Long = 0L,
+    val cropLeft: Float = 0f,
+    val cropRight: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropBottom: Float = 0f,
 )

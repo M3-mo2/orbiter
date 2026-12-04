@@ -43,3 +43,18 @@ data object CloseFullScreenInput : EditorEvent
 
 /** Shows a one-line message in the editor's snackbar. */
 data class ShowMessage(val text: String) : EditorEvent
+
+/** Applies a crop, as fractions inset from each edge of the source frame. */
+data class SetClipCrop(
+    val clipId: String,
+    val left: Float,
+    val right: Float,
+    val top: Float,
+    val bottom: Float,
+) : EditorEvent
+
+/** Opens the crop overlay for the selected clip. */
+data object OpenCrop : EditorEvent
+
+/** Closes it without changing anything. */
+data object CloseCrop : EditorEvent
