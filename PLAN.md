@@ -70,11 +70,11 @@ the function that produces the user's output, not by looking at a screen.
 | 2 | audio in the export | gain in the preview, `AudioFade` | `Effects(emptyList(), …)` | fixed |
 | 3 | layers in the export | text, stickers, handwriting | `grep -c Layer ProjectExporter.kt` = 0 | fixed |
 | 4 | Opacity / Fade / Layer | fields, events, undo | `disabledReason` strings that were false | fixed |
-| 5 | transitions | five kinds, a picker, a marker | nothing reads the kind | duration real; rendering in b15 |
+| 5 | transitions | five kinds, a picker, a marker | nothing reads the kind | fixed - duration and a time-varying compositor |
 | 6 | speed | field, event, a width change | 0 in the player, 0 in the exporter | fixed — `SpeedChangeEffect` |
 | 7 | 25 blend modes | full GLSL, a preview pipeline, no caller | compositor gives one frame per input | removed from the picker |
-| 8 | Reverse | field, checkbox, persistence | never read | pending |
-| 9 | Image Fit | setting, dialog, persistence | never read | pending |
+| 8 | Reverse | field, checkbox, persistence | never read | removed - media3 cannot decode backwards |
+| 9 | Image Fit | setting, dialog, persistence | never read | fixed - selects the Presentation layout |
 
 ### The two wrong conclusions
 
