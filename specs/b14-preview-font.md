@@ -38,12 +38,27 @@ cannot disagree. Build the playlist once and pass it in; do not duplicate the fa
 
 ## 2. `FontBrowser`
 
-The reference has `FontBrowserActivity`; text layers need it. A sheet listing the fonts the app can
-actually render, with:
+The reference has `FontBrowserActivity`; text layers need it. **Its layout is measured, not
+guessed** — `res/layout/activity_font_browser.xml`:
 
-- each row showing the font's own name **set in that font**, which is the whole point of a font
+```
+ConstraintLayout background  #131516      (km5_dg6)
+  Toolbar          fill × 45dp  background #BF000000
+  RecyclerView     width 150dp, below toolbar, full height, background #282B31  (km5_dg2)
+                    ↑ category column: All / Favorites / Recent and the providers
+  Space            width 1dp
+  RecyclerView     rest of the width, below toolbar
+                    ↑ the fonts, each row set in its own face
+```
+
+So it is a **two-column** browser and not a sheet: a category rail 150dp on the left and the font
+list to its right, under a 45dp toolbar. Match that.
+
+Behaviour:
+
+- each row shows the font's own name **set in that font**, which is the whole point of a font
   picker
-- a search field at the top
+- a search field at the top of the list column
 - the current font marked
 - choosing one applies it to the selected text layer as one undo step
 
