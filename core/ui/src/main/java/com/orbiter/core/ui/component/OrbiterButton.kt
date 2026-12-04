@@ -1,5 +1,6 @@
 package com.orbiter.core.ui.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +42,24 @@ import com.orbiter.core.ui.theme.KineMasterType
 enum class OrbiterButtonVariant { Primary, Secondary, Light }
 
 object OrbiterButtonDefaults {
+    /**
+     * The reference's primary fill is a **gradient**, not a flat red.
+     *
+     * `rect_gradient_red_round_enabled.xml` is
+     * `<gradient startColor="#F8C17E" endColor="#FF5B5B" angle="0"/>` at 10dp corners. This app
+     * used a flat `#FF5B5B`, which is the dark end of that gradient — and a flat fill cannot read
+     * as a lit surface no matter what colour it is.
+     */
+    val PrimaryBrush = Brush.horizontalGradient(
+        colors = listOf(Color(0xFFF8C17E), Color(0xFFFF5B5B)),
+    )
+
+    val PrimaryLight = Color(0xFFF8C17E)
+    val PrimaryRed = Color(0xFFFF5B5B)
+
+    /** `rect_gradient_red_round_enabled` corners. */
+    val RectCornerRadius = 10.dp
+
     /** selector_button_labeltype_singleline_* — a pill, 100 dp. */
     val CornerRadius = KineMasterShapes.button.dp
     val Shape = RoundedCornerShape(CornerRadius)
@@ -94,13 +114,24 @@ fun OrbiterButton(
     val content = if (!enabled) KineMasterColors.km5_dg3_w10_w30 else restingContent
     val interactiveEnabled = enabled && !loading
 
+    // The gradient is painted on the Button itself: Material3's container colour cannot hold a
+    // brush, so the container goes transparent and the brush is the background.
+    val usesGradient = variant == OrbiterButtonVariant.Primary && enabled
     Button(
         onClick = onClick,
-        modifier = modifier.height(OrbiterButtonDefaults.Height),
+        modifier = modifier
+            .height(OrbiterButtonDefaults.Height)
+            .then(
+                if (usesGradient) {
+                    Modifier.background(OrbiterButtonDefaults.PrimaryBrush, OrbiterButtonDefaults.Shape)
+                } else {
+                    Modifier
+                },
+            ),
         enabled = interactiveEnabled,
         shape = OrbiterButtonDefaults.Shape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = fill,
+            containerColor = if (usesGradient) Color.Transparent else fill,
             contentColor = content,
             disabledContainerColor = fill,
             disabledContentColor = content,

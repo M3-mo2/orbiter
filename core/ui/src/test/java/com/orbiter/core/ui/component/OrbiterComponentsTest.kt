@@ -24,6 +24,7 @@ import com.orbiter.core.ui.theme.KineMasterColors
 import com.orbiter.core.ui.theme.OrbiterTheme
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,11 +43,21 @@ class OrbiterComponentsTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `the three button variants paint the measured fills`() {
-        assertEquals(
-            KineMasterColors.km5_red2.toArgb(),
-            renderButton(OrbiterButtonVariant.Primary).getPixel(FILL_X, FILL_Y),
+    fun `the primary button is the reference's gradient, not a flat red`() {
+        // rect_gradient_red_round_enabled.xml runs #F8C17E -> #FF5B5B across the width. A flat
+        // fill was what this app shipped, and it reads as a duller button at every size.
+        val primary = renderButton(OrbiterButtonVariant.Primary)
+        val left = primary.getPixel(4, FILL_Y)
+        val right = primary.getPixel(primary.width - 202, FILL_Y)
+        assertNotEquals(
+            "the primary fill is flat again: nothing changes across the button",
+            left,
+            right,
         )
+    }
+
+    @Test
+    fun `the secondary and light variants paint the measured fills`() {
         assertEquals(
             OrbiterButtonDefaults.Secondary.toArgb(),
             renderButton(OrbiterButtonVariant.Secondary).getPixel(FILL_X, FILL_Y),
@@ -70,8 +81,12 @@ class OrbiterComponentsTest {
         assertEquals(100.dp, OrbiterButtonDefaults.CornerRadius)
 
         val bitmap = renderButton(OrbiterButtonVariant.Primary)
-        assertEquals(Color.Black.toArgb(), bitmap.getPixel(20, 2))
-        assertEquals(KineMasterColors.km5_red2.toArgb(), bitmap.getPixel(100, 2))
+        assertEquals("the pill corner is outside the button", Color.Black.toArgb(), bitmap.getPixel(20, 2))
+        assertNotEquals(
+            "the middle of the button must be painted",
+            Color.Black.toArgb(),
+            bitmap.getPixel(100, 2),
+        )
     }
 
     @Test

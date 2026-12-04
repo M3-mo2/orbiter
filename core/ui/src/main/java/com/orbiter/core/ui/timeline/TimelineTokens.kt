@@ -27,6 +27,11 @@ object TimelineTokens {
     val optionHeightPortrait = 212.dp
 
     /** timeline_layer_item_height. */
+    /** `timeline_clip_item_height` — a video/image/audio lane is 56dip in the reference. */
+    val clipRowHeight = 56.dp
+    val clipRowMinHeight = 34.dp
+
+    /** `timeline_layer_item_height` — a text/sticker/effect lane is 36dip. */
     val layerRowHeight = 36.dp
 
     /** timeline_timescale_height. */

@@ -2,6 +2,8 @@
 
 package com.orbiter.feature.editor
 
+import androidx.compose.ui.unit.Dp
+
 import androidx.media3.common.MediaItem
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.ImageFit
@@ -464,3 +466,42 @@ internal fun TimelineStyle.isAudio(): Boolean = when (this) {
     TimelineStyle.AUDIO_OTHER -> true
     else -> false
 }
+
+/**
+ * Whether a lane of this style is a layer lane.
+ *
+ * `TimelineBlock.isLayer` is the flag the drawing code reads, but a style carries the same
+ * information and the two must never disagree — a lane that claims to be a layer lane and holds a
+ * clip would get the wrong height.
+ */
+internal fun TimelineStyle.isLayerStyle(): Boolean = when (this) {
+    TimelineStyle.TEXT,
+    TimelineStyle.STICKER,
+    TimelineStyle.HANDWRITING,
+    TimelineStyle.EFFECT,
+    TimelineStyle.GROUP,
+    -> true
+
+    TimelineStyle.VIDEO,
+    TimelineStyle.IMAGE,
+    TimelineStyle.AUDIO,
+    TimelineStyle.AUDIO_MUSIC,
+    TimelineStyle.AUDIO_VOICE,
+    TimelineStyle.AUDIO_OTHER,
+    -> false
+}
+
+/**
+ * How tall a lane is.
+ *
+ * The reference declares two heights and uses them for different kinds of lane:
+ * `timeline_clip_item_height` is **56dip** and applies to clips — video, image, audio;
+ * `timeline_layer_item_height` is **36dip** and applies to layers — text, sticker, handwriting,
+ * effect. This app used 36dip for every lane, which is why its timeline reads as a strip of thin
+ * bars next to the reference's.
+ *
+ * A track can hold both kinds after a clip is dragged onto a layer lane, so the height follows
+ * the *tallest* block in the lane rather than the lane's position.
+ */
+internal fun TimelineTrack.rowHeightDp(): Dp =
+    if (blocks.any { !it.isLayer }) TimelineTokens.clipRowHeight else TimelineTokens.layerRowHeight
