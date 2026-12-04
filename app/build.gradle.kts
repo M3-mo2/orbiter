@@ -14,8 +14,13 @@ android {
         applicationId = "com.orbiter.app"
         minSdk = 21
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        // Overridden by the release workflow from the tag, which is the only place that knows
+        // the version. A constant versionCode makes Android refuse to install a newer release
+        // over an older one — "app not installed", with nothing explaining why — so the workflow
+        // passes -PorbiterVersionCode and -PorbiterVersionName. These are the local-build
+        // fallback.
+        versionCode = (findProperty("orbiterVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (findProperty("orbiterVersionName") as String?) ?: "0.1.0"
 
         // Old devices have no built-in support for vector drawables.
         vectorDrawables { useSupportLibrary = true }

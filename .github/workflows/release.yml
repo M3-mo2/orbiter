@@ -59,7 +59,17 @@ jobs:
       # A release that ships a broken tree is worse than no release, so unlike the main
       # workflow neither of these tolerates a failure.
       - name: Assemble
-        run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
+        # The tag is the version. versionCode is major*10000 + minor*100 + patch so that a higher
+        # tag always installs over a lower one; a constant code means Android refuses the update.
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          V="${TAG#v}"
+          MAJOR="${V%%.*}"; REST="${V#*.}"
+          MINOR="${REST%%.*}"; PATCH="${REST#*.}"; PATCH="${PATCH%%-*}"
+          CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
+          echo "version $V code $CODE"
+          ./gradlew :app:assembleDebug --stacktrace --no-daemon \
+            -PorbiterVersionName="$V" -PorbiterVersionCode="$CODE"
 
       - name: Test
         # Debug variant only. `test` also fans out to testReleaseUnitTest, and Robolectric's
