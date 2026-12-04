@@ -255,6 +255,7 @@ class EditorViewModel @Inject constructor(
             OpenFullScreenInput -> updateState { it.copy(showFullScreenInput = true) }
             OpenCrop -> updateState { it.copy(showCrop = true) }
             CloseCrop -> updateState { it.copy(showCrop = false) }
+            is SetLayerMotion -> setLayerMotion(event)
             is SetClipCrop -> {
                 setClipCrop(event)
                 updateState { it.copy(showCrop = false) }
@@ -725,6 +726,14 @@ class EditorViewModel @Inject constructor(
             )
             recomputeProject(id)
         }
+    }
+
+    /** A motion belongs to a layer and is stored on it, so the exporter draws the frames. */
+    private fun setLayerMotion(event: SetLayerMotion) {
+        updateLayer(event.layerId) {
+            it.copy(motion = event.motion)
+        }
+        updateBlock(event.layerId) { it.copy(layerMotion = event.motion) }
     }
 
     private fun setLayerFontFamily(event: SetLayerFontFamily) {

@@ -13,6 +13,7 @@ import com.orbiter.core.model.EffectSpec
 import com.orbiter.core.model.EffectType
 import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.Layer
+import com.orbiter.core.model.LayerMotion
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.LayerTransform
 import com.orbiter.core.model.Project
@@ -122,6 +123,8 @@ fun LayerEntity.toModel(): Layer = Layer(
     stickerShape = stickerShape,
     contentUri = contentUri,
     fontFamily = fontFamily,
+    motion = LayerMotion.fromName(motion),
+    motionDurationMs = motionDurationMs,
 )
 
 fun Layer.toEntity(): LayerEntity = LayerEntity(
@@ -142,6 +145,8 @@ fun Layer.toEntity(): LayerEntity = LayerEntity(
     stickerShape = stickerShape,
     contentUri = contentUri,
     fontFamily = fontFamily,
+    motion = motion.name,
+    motionDurationMs = motionDurationMs,
 )
 
 fun AudioSettingsEntity.toModel(): AudioSettings = AudioSettings(

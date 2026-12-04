@@ -133,22 +133,21 @@ class ClipOptionsPanelTest {
     }
 
     @Test
-    fun `opacity fade and layer are enabled while animation is still disabled`() {
+    fun `opacity fade layer and animation are all enabled`() {
+        // All four were once disabled with reasons that were either wrong (Opacity, Fade, Layer)
+        // or true at the time (Animation had no motion presets). All four now do something, so the
+        // assertion is that there is no disabled row left among them.
         val previouslyDisabled = listOf(
             ClipOption.OPACITY,
             ClipOption.FADE,
             ClipOption.LAYER,
             ClipOption.ANIMATION,
         )
-        assertEquals(3, previouslyDisabled.count { it.isEnabled })
-        assertEquals(listOf(ClipOption.ANIMATION), previouslyDisabled.filterNot { it.isEnabled })
+        assertEquals(4, previouslyDisabled.count { it.isEnabled })
+        assertTrue(previouslyDisabled.none { !it.isEnabled })
         render(events = mutableListOf())
 
-        assertEquals(
-            1,
-            composeRule.onAllNodesWithTag("editor.clipOption.reason").fetchSemanticsNodes().size,
-        )
-        composeRule.onNodeWithText(ClipOption.ANIMATION.disabledReason!!).assertExists()
+        composeRule.onNodeWithTag("editor.motion.fade_in").assertExists()
         listOf(
             "editor.opacity.slider",
             "editor.fade.in",
@@ -163,10 +162,17 @@ class ClipOptionsPanelTest {
     }
 
     @Test
-    fun `disabled rows state their reason`() {
+    fun `every row the panel cannot honour is disabled and says why`() {
+        // Animation used to be the single disabled row; it now drives a layer's motion, so the
+        // assertion is no longer "Animation is the one" but "nothing is disabled without a reason"
+        // — the rule that outlives any particular row.
         val disabled = ClipOption.entries.filterNot { it.isEnabled }
-        assertEquals(1, disabled.size)
-        assertEquals(listOf(ClipOption.ANIMATION), disabled)
+        disabled.forEach { option ->
+            assertTrue(
+                "${option.label} is disabled but states no reason",
+                !option.disabledReason.isNullOrBlank(),
+            )
+        }
         render(events = mutableListOf())
 
         assertEquals(

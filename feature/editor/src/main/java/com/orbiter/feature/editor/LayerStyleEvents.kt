@@ -58,3 +58,9 @@ data object OpenCrop : EditorEvent
 
 /** Closes it without changing anything. */
 data object CloseCrop : EditorEvent
+
+/** Sets a layer's opening motion. */
+data class SetLayerMotion(
+    val layerId: String,
+    val motion: com.orbiter.core.model.LayerMotion,
+) : EditorEvent

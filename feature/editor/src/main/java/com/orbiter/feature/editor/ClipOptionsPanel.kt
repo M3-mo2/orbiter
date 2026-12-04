@@ -191,7 +191,7 @@ private fun ClipOptionRow(
                     ClipOption.OPACITY -> OpacityControl(block, onEvent)
                     ClipOption.FADE -> FadeControl(block, onEvent)
                     ClipOption.LAYER -> LayerControl(block, onEvent)
-                    ClipOption.ANIMATION -> DisabledReason(reason ?: "")
+                    ClipOption.ANIMATION -> MotionControl(block, onEvent)
                 }
             }
         }
@@ -813,4 +813,31 @@ private fun formatSeconds(ms: Long): String {
     val seconds = safe / 1_000L
     val tenths = (safe % 1_000L) / 100L
     return "$seconds.${tenths}s"
+}
+
+/**
+ * The layer's opening motion. A clip has no motion — the reference puts animation on the layer,
+ * which is why this row sat disabled while every clip-level control worked.
+ */
+@Composable
+private fun MotionControl(
+    block: TimelineBlock,
+    onEvent: (EditorEvent) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        com.orbiter.core.model.LayerMotion.entries.forEach { motion ->
+            PanelChip(
+                label = motion.label,
+                selected = block.layerMotion == motion,
+                onClick = { onEvent(SetLayerMotion(block.id, motion)) },
+                testTag = "editor.motion.${motion.name.lowercase()}",
+            )
+        }
+    }
 }

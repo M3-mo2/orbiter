@@ -415,4 +415,27 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Test
+    fun `the clip options panel with the motion row enabled`() {
+        val a = clip("a", TimelineStyle.VIDEO, 0L)
+        val state = EditorUiState(
+            isLoading = false,
+            projectName = "Motion",
+            tracks = listOf(TimelineTrack(key = "video-0", style = TimelineStyle.VIDEO, blocks = listOf(a))),
+            totalDurationMs = 4_000L,
+            compositionDurationMs = 4_000L,
+            playheadMs = 1_000L,
+            selectedClipId = "a",
+        )
+        render("motion-options", 1600, 800) {
+            EditorScreen(
+                uiState = state,
+                onEvent = {},
+                onBack = {},
+                onPickMedia = {},
+                snackbarHostState = SnackbarHostState(),
+            )
+        }
+    }
 }

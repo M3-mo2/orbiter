@@ -41,4 +41,6 @@ data class LayerEntity(
     val stickerShape: String? = null,
     val contentUri: String? = null,
     val fontFamily: String? = null,
+    val motion: String = "NONE",
+    val motionDurationMs: Long = 400L,
 )

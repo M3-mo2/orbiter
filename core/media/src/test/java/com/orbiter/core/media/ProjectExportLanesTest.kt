@@ -149,9 +149,11 @@ class ProjectExportLanesTest {
             clips = listOf(clip("a", startMs = 0L)),
             layers = listOf(layer),
             aspectRatio = AspectRatio.RATIO_16_9,
-            layerRenderer = LayerImageRenderer {
+            layerRenderer = LayerImageRenderer { layer, frame ->
                 RenderedLayer(
-                    imageUri = "file:///tmp/layer-${it.id}.png",
+                    // The frame is part of the file name: a motion renders several stills of the
+                    // same layer, and they must not overwrite each other.
+                    imageUri = "file:///tmp/layer-${layer.id}-${frame.alpha}.png",
                     width = 1920,
                     height = 1080,
                 )

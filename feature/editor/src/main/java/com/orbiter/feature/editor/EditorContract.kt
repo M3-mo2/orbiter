@@ -62,6 +62,8 @@ data class TimelineBlock(
     val cropRight: Float = 0f,
     val cropTop: Float = 0f,
     val cropBottom: Float = 0f,
+    /** The layer opening motion, if any. */
+    val layerMotion: com.orbiter.core.model.LayerMotion = com.orbiter.core.model.LayerMotion.NONE,
     val layerStickerShape: String? = null,
     val layerContentUri: String? = null,
     val rotationQuarterTurns: Int = 0,
@@ -209,11 +211,9 @@ enum class ClipOption(
     OPACITY("Opacity", "blending_opacity"),
     FADE("Fade", "expression_fade"),
     LAYER("Layer", "default_menu_layer"),
-    ANIMATION(
-        "Animation",
-        "help_other_animation",
-        "Animation is not built yet: no motion preset is implemented.",
-    ),
+    // The reference calls this layer animation and puts it beside the layer's style controls:
+    // a clip has a transition at its boundary, a layer has a motion at its start.
+    ANIMATION("Animation", "help_other_animation"),
     ;
 
     val isEnabled: Boolean get() = disabledReason == null
@@ -399,6 +399,7 @@ internal fun Layer.toLayerTrack(): TimelineTrack {
         layerColorArgb = colorArgb,
         layerFontSizeSp = fontSizeSp,
         layerFontFamily = fontFamily.orEmpty(),
+        layerMotion = motion,
         layerStickerShape = stickerShape,
         layerContentUri = contentUri,
     )

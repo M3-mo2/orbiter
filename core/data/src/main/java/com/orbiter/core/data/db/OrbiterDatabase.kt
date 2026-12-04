@@ -23,7 +23,7 @@ import com.orbiter.core.data.db.entity.ProjectEntity
         AudioSettingsEntity::class,
         EffectEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class OrbiterDatabase : RoomDatabase() {
@@ -133,6 +133,18 @@ abstract class OrbiterDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE projects ADD COLUMN imageFit " +
                         "TEXT NOT NULL DEFAULT 'FIT'",
+                )
+            }
+        }
+
+        @JvmField
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // NONE is the rest state, which is what every existing layer already draws as.
+                db.execSQL("ALTER TABLE layers ADD COLUMN motion TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL(
+                    "ALTER TABLE layers ADD COLUMN motionDurationMs " +
+                        "INTEGER NOT NULL DEFAULT 400",
                 )
             }
         }

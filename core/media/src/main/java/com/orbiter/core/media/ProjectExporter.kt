@@ -39,10 +39,12 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import com.orbiter.core.model.LayerFramePlan
 import com.orbiter.core.model.AspectRatio
 import com.orbiter.core.model.Clip
 import com.orbiter.core.model.ImageFit
 import com.orbiter.core.model.Layer
+import com.orbiter.core.model.LayerFrame
 import com.orbiter.core.model.LayerKind
 import com.orbiter.core.model.TransitionType
 import java.io.File
@@ -83,8 +85,14 @@ internal data class RenderedLayer(
 )
 
 internal fun interface LayerImageRenderer {
-    /** Returns null when this layer cannot be drawn, so the caller can report it. */
-    fun render(layer: Layer): RenderedLayer?
+    /**
+     * Returns null when this layer cannot be drawn, so the caller can report it.
+     *
+     * [frame] carries the motion values for this instant. A layer with no motion is drawn once
+     * with the rest frame; a layer with a motion is drawn once per frame of it, because a still
+     * image with a frame rate cannot move.
+     */
+    fun render(layer: Layer, frame: LayerFrame): RenderedLayer?
 }
 
 internal data class ExportCompositionPlan(
@@ -227,13 +235,14 @@ internal fun buildExportComposition(
         .filter { it.endMs > it.startMs }
         .sortedWith(compareBy<Layer> { it.zIndex }.thenBy { it.startMs }.thenBy { it.id })
     orderedLayers.forEach { layer ->
-        val rendered = layerRenderer?.let { renderer ->
-            runCatching { renderer.render(layer) }.getOrNull()
+        val frames = layerRenderer?.let { renderer ->
+            runCatching { layerFrames(layer, renderer) }.getOrNull()
         }
-        if (rendered == null) {
+        val sequence = frames?.let { overlaySequence(layer, it) }
+        if (sequence == null) {
             droppedLayers += layerLabel(layer)
         } else {
-            overlaySequences += overlaySequence(layer, rendered)
+            overlaySequences += sequence
             overlayLayerIds += layer.id
             overlayInputIds += videoInputId
             videoInputId += 1
@@ -437,23 +446,65 @@ internal fun cropFor(clip: Clip): Crop? {
 /** No edge may be inset by more than this share of the frame. */
 private const val MAX_INSET = 0.95f
 
-private fun overlaySequence(layer: Layer, rendered: RenderedLayer): EditedMediaItemSequence {
-    val startUs = layer.startMs.coerceAtLeast(0L) * 1_000L
-    val durationUs = layer.durationMs * 1_000L
-    val mediaItem = MediaItem.Builder()
-        .setMediaId("layer-${layer.id}")
-        .setUri(rendered.imageUri)
-        .setMimeType(MIME_PNG)
-        .setImageDurationMs(layer.durationMs)
-        .build()
-    val item = EditedMediaItem.Builder(mediaItem)
-        .setDurationUs(durationUs)
-        .setFrameRate(LAYER_FRAME_RATE)
-        .setRemoveAudio(true)
-        .build()
+/**
+ * The layer's images in timeline order.
+ *
+ * A motion is a flipbook: one still per [LayerFramePlan.FRAME_RATE] window of the motion, then a
+ * single still of the rest state for the remainder. `fromMs` lets the caller skip the frames a
+ * previous sequence already covered, so a long layer is not rendered twice.
+ */
+private fun layerFrames(
+    layer: Layer,
+    renderer: LayerImageRenderer,
+): List<RenderedLayerFrame> {
+    val plan = LayerFramePlan.motionFrames(layer, layer.motion, layer.motionDurationMs)
+    if (plan.isEmpty()) {
+        val rest = renderer.render(layer, LayerFrame.REST) ?: return emptyList()
+        return listOf(RenderedLayerFrame(rest, fromMs = 0L, lengthMs = layer.durationMs))
+    }
+    val frames = mutableListOf<RenderedLayerFrame>()
+    plan.forEach { step ->
+        val values = layer.motion.frameAt(step.progress)
+        val rendered = renderer.render(layer, values) ?: return@forEach
+        frames += RenderedLayerFrame(rendered, fromMs = step.startMs, lengthMs = step.durationMs)
+    }
+    // Whatever the motion did not cover stays at rest, so a 3 s layer with a 400 ms fade shows
+    // the layer for the other 2.6 s instead of vanishing when the animation ends.
+    val covered = plan.sumOf { it.durationMs }
+    if (covered < layer.durationMs) {
+        val rest = renderer.render(layer, LayerFrame.REST) ?: return frames
+        frames += RenderedLayerFrame(rest, fromMs = covered, lengthMs = layer.durationMs - covered)
+    }
+    return frames
+}
+
+/** One still and the span of the layer it occupies. */
+private data class RenderedLayerFrame(
+    val rendered: RenderedLayer,
+    val fromMs: Long,
+    val lengthMs: Long,
+)
+
+private fun overlaySequence(layer: Layer, frames: List<RenderedLayerFrame>): EditedMediaItemSequence? {
+    if (frames.isEmpty()) return null
     val builder = EditedMediaItemSequence.Builder()
+    val startUs = layer.startMs.coerceAtLeast(0L) * 1_000L
     if (startUs > 0L) builder.addGap(startUs)
-    builder.addItem(item)
+    frames.forEach { frame ->
+        val item = EditedMediaItem.Builder(
+            MediaItem.Builder()
+                .setMediaId("layer-${layer.id}-${frame.fromMs}")
+                .setUri(frame.rendered.imageUri)
+                .setMimeType(MIME_PNG)
+                .setImageDurationMs(frame.lengthMs)
+                .build(),
+        )
+            .setDurationUs(frame.lengthMs * 1_000L)
+            .setFrameRate(LAYER_FRAME_RATE)
+            .setRemoveAudio(true)
+            .build()
+        builder.addItem(item)
+    }
     return builder.build()
 }
 
@@ -522,28 +573,54 @@ private class AndroidLayerRenderer(
         }
     }
 
-    override fun render(layer: Layer): RenderedLayer? {
+    override fun render(layer: Layer, frame: LayerFrame): RenderedLayer? {
         if (layer.durationMs <= 0L) return null
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        // The motion's own transform: a fade is an alpha on every stroke, a slide is a
+        // translation, a zoom is a scale. Applied to the canvas so each draw call inherits it.
+        canvas.save()
+        canvas.translate(frame.translateX * width, frame.translateY * height)
+        if (frame.scale != 1f) {
+            canvas.scale(frame.scale, frame.scale, width / 2f, height / 2f)
+        }
         val drawn = when (layer.kind) {
             LayerKind.TEXT -> drawText(canvas, layer)
             LayerKind.STICKER -> drawSticker(canvas, layer)
             LayerKind.HANDWRITING, LayerKind.IMAGE -> drawContent(canvas, layer)
         }
+        canvas.restore()
         if (!drawn) {
             bitmap.recycle()
             return null
+        }
+        // `canvas.translate`/`scale` above moved and sized the geometry; the frame's alpha is a
+        // property of the layer as a whole, so it is applied once to the finished image. Doing it
+        // per stroke would leave a text layer's own antialiasing showing through a fade.
+        val composed = if (frame.alpha >= 1f) {
+            bitmap
+        } else {
+            val faded = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            Canvas(faded).drawBitmap(
+                bitmap,
+                0f,
+                0f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    alpha = (frame.alpha.coerceIn(0f, 1f) * 255f).roundToInt()
+                },
+            )
+            bitmap.recycle()
+            faded
         }
         directory.mkdirs()
         val file = File(directory, "layer-${safeName(layer.id)}-${nextIndex++}.png")
         val written = runCatching {
             file.outputStream().use { output ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                composed.compress(Bitmap.CompressFormat.PNG, 100, output)
             }
         }.getOrDefault(false)
-        bitmap.recycle()
+        composed.recycle()
         if (!written || !file.exists() || file.length() == 0L) return null
         return RenderedLayer(Uri.fromFile(file).toString(), width, height)
     }

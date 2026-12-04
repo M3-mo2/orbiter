@@ -35,6 +35,13 @@ data class Layer(
      * the database round trip; `OrbiterFonts.typeface` resolves it at draw time.
      */
     val fontFamily: String? = null,
+    /**
+     * The opening motion. The reference calls it layer animation and puts it beside the
+     * layer's own style controls, not on a clip.
+     */
+    val motion: LayerMotion = LayerMotion.NONE,
+    /** How long the motion takes; ignored when [motion] is NONE. */
+    val motionDurationMs: Long = LayerMotion.DEFAULT_DURATION_MS,
 ) {
     val durationMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)
