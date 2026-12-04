@@ -59,30 +59,49 @@ The pattern is the same each time: the model, the event and the test all exist, 
 finds these is `grep`, not a render.** For any feature, ask which function produces the user's
 output and grep that function for the feature's symbol.
 
-## The audit, in full
+## The audit, complete: twelve findings
 
-Nine features and one conclusion reached twice wrongly. Every row was found by counting a symbol in
-the function that produces the user's output, not by looking at a screen.
+Every row was found by counting a symbol in the function that produces the user's output —
+`ProjectExporter` for the file, `TimelinePlaylistFactory` for the player — not by looking at a
+screen. Eight of the twelve came from `grep`; two came from measuring a render; one from `aapt2`
+on a published APK; one from a sweep of every model field against both functions.
 
-| # | feature | what was there | what was missing | state |
+| # | feature | what existed | what was missing | state |
 |---|---|---|---|---|
 | 1 | video layers | lane concept, `trackIndex` | mapper put every clip in one track | fixed |
 | 2 | audio in the export | gain in the preview, `AudioFade` | `Effects(emptyList(), …)` | fixed |
 | 3 | layers in the export | text, stickers, handwriting | `grep -c Layer ProjectExporter.kt` = 0 | fixed |
 | 4 | Opacity / Fade / Layer | fields, events, undo | `disabledReason` strings that were false | fixed |
-| 5 | transitions | five kinds, a picker, a marker | nothing reads the kind | fixed - duration and a time-varying compositor |
+| 5 | transitions | five kinds, a picker, a marker | nothing reads the kind | fixed — duration + time-varying compositor |
 | 6 | speed | field, event, a width change | 0 in the player, 0 in the exporter | fixed — `SpeedChangeEffect` |
 | 7 | 25 blend modes | full GLSL, a preview pipeline, no caller | compositor gives one frame per input | removed from the picker |
-| 8 | Reverse | field, checkbox, persistence | never read | removed - media3 cannot decode backwards |
-| 9 | Image Fit | setting, dialog, persistence | never read | fixed - selects the Presentation layout |
+| 8 | Reverse | field, checkbox, persistence | never read | removed — no reverse decode |
+| 9 | Image Fit | setting, dialog, persistence | never read | fixed — selects the `Presentation` layout |
+| 10 | the version | `versionCode = 1`, `versionName = "0.1.0"` | derived from nothing | fixed — the tag is the version |
+| 11 | project defaults | photo duration, transition default, layer duration | `AddClip` read neither | fixed |
+| 12 | the layer's font | `fontFamily`, a picker, a migration | `grep -c fontFamily ProjectExporter.kt` = 0 | fixed |
+
+### The check to run before shipping any feature
+
+```bash
+grep -c '<the field the feature sets>' core/media/src/main/java/com/orbiter/core/media/ProjectExporter.kt
+grep -c '<the field the feature sets>' core/media/src/main/java/com/orbiter/core/media/TimelinePlaylistFactory.kt
+```
+
+Zero in both means the feature is a control that changes a stored value and nothing else. This is
+cheaper than a screenshot and finds what a screenshot cannot: a transition marker looks identical
+whether or not anything happens underneath it.
+
+A full sweep of every model field against both functions is a dozen lines of Python and found
+finding 12 after eleven had already been fixed by hand.
 
 ### The two wrong conclusions
 
 Both times, "impossible" was decided by reading class names. `AlphaScale` takes a fixed float and
 `OverlayEffect` places a texture — true, and beside the point, because
 `VideoCompositorSettings.getOverlaySettings(int inputId, long presentationTimeUs)` is called per
-frame with the time and returns alpha, anchor, scale and rotation. `Composition` is in the
-transformer jar and takes several sequences; a comment in `Transitions.kt` claimed it was audio-only.
+frame with the time. A comment in `Transitions.kt` claimed `Composition` was audio-only; it is in
+the transformer jar and takes several sequences.
 
 **So the rule is not "check the API" — it is "build the object and ask it in a unit test."** Reading
 signatures is what produced both errors, and a test is the only thing that cannot be talked out of
